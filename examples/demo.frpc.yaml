@@ -1,0 +1,477 @@
+version: "1.0.0"
+participants:
+  - client
+  - server
+
+data_types:
+  token:
+    kind: struct
+    fields:
+      value: string
+      expires_at: i64
+  status:
+    kind: enum
+    variants: [ok, err, pending]
+  login_result:
+    kind: alternative
+    variants:
+      ok: token
+      err: string
+
+api:
+  - namespace: builtins
+    api:
+      - name: ping
+        from: client
+        to: server
+        args: {}
+        returns: void
+        timeout: 1000
+      - name: ping
+        from: server
+        to: client
+        args: {}
+        returns: void
+        timeout: 1000
+      - name: send_bool
+        from: client
+        to: server
+        args: { value: bool }
+        oneway: true
+      - name: send_bool
+        from: server
+        to: client
+        args: { value: bool }
+        oneway: true
+      - name: get_bool
+        from: client
+        to: server
+        args: {}
+        returns: bool
+        timeout: 1000
+      - name: get_bool
+        from: server
+        to: client
+        args: {}
+        returns: bool
+        timeout: 1000
+      - name: send_bytes
+        from: client
+        to: server
+        args: { value: bytes }
+        oneway: true
+      - name: send_bytes
+        from: server
+        to: client
+        args: { value: bytes }
+        oneway: true
+      - name: get_bytes
+        from: client
+        to: server
+        args: {}
+        returns: bytes
+        timeout: 1000
+      - name: get_bytes
+        from: server
+        to: client
+        args: {}
+        returns: bytes
+        timeout: 1000
+      - name: send_f32
+        from: client
+        to: server
+        args: { value: f32 }
+        oneway: true
+      - name: send_f32
+        from: server
+        to: client
+        args: { value: f32 }
+        oneway: true
+      - name: get_f32
+        from: client
+        to: server
+        args: {}
+        returns: f32
+        timeout: 1000
+      - name: get_f32
+        from: server
+        to: client
+        args: {}
+        returns: f32
+        timeout: 1000
+      - name: send_f64
+        from: client
+        to: server
+        args: { value: f64 }
+        oneway: true
+      - name: send_f64
+        from: server
+        to: client
+        args: { value: f64 }
+        oneway: true
+      - name: get_f64
+        from: client
+        to: server
+        args: {}
+        returns: f64
+        timeout: 1000
+      - name: get_f64
+        from: server
+        to: client
+        args: {}
+        returns: f64
+        timeout: 1000
+      - name: send_i16
+        from: client
+        to: server
+        args: { value: i16 }
+        oneway: true
+      - name: send_i16
+        from: server
+        to: client
+        args: { value: i16 }
+        oneway: true
+      - name: get_i16
+        from: client
+        to: server
+        args: {}
+        returns: i16
+        timeout: 1000
+      - name: get_i16
+        from: server
+        to: client
+        args: {}
+        returns: i16
+        timeout: 1000
+      - name: send_i32
+        from: client
+        to: server
+        args: { value: i32 }
+        oneway: true
+      - name: send_i32
+        from: server
+        to: client
+        args: { value: i32 }
+        oneway: true
+      - name: get_i32
+        from: client
+        to: server
+        args: {}
+        returns: i32
+        timeout: 1000
+      - name: get_i32
+        from: server
+        to: client
+        args: {}
+        returns: i32
+        timeout: 1000
+      - name: send_i64
+        from: client
+        to: server
+        args: { value: i64 }
+        oneway: true
+      - name: send_i64
+        from: server
+        to: client
+        args: { value: i64 }
+        oneway: true
+      - name: get_i64
+        from: client
+        to: server
+        args: {}
+        returns: i64
+        timeout: 1000
+      - name: get_i64
+        from: server
+        to: client
+        args: {}
+        returns: i64
+        timeout: 1000
+      - name: send_i8
+        from: client
+        to: server
+        args: { value: i8 }
+        oneway: true
+      - name: send_i8
+        from: server
+        to: client
+        args: { value: i8 }
+        oneway: true
+      - name: get_i8
+        from: client
+        to: server
+        args: {}
+        returns: i8
+        timeout: 1000
+      - name: get_i8
+        from: server
+        to: client
+        args: {}
+        returns: i8
+        timeout: 1000
+      - name: send_string
+        from: client
+        to: server
+        args: { value: string }
+        oneway: true
+      - name: send_string
+        from: server
+        to: client
+        args: { value: string }
+        oneway: true
+      - name: get_string
+        from: client
+        to: server
+        args: {}
+        returns: string
+        timeout: 1000
+      - name: get_string
+        from: server
+        to: client
+        args: {}
+        returns: string
+        timeout: 1000
+      - name: send_u16
+        from: client
+        to: server
+        args: { value: u16 }
+        oneway: true
+      - name: send_u16
+        from: server
+        to: client
+        args: { value: u16 }
+        oneway: true
+      - name: get_u16
+        from: client
+        to: server
+        args: {}
+        returns: u16
+        timeout: 1000
+      - name: get_u16
+        from: server
+        to: client
+        args: {}
+        returns: u16
+        timeout: 1000
+      - name: send_u32
+        from: client
+        to: server
+        args: { value: u32 }
+        oneway: true
+      - name: send_u32
+        from: server
+        to: client
+        args: { value: u32 }
+        oneway: true
+      - name: get_u32
+        from: client
+        to: server
+        args: {}
+        returns: u32
+        timeout: 1000
+      - name: get_u32
+        from: server
+        to: client
+        args: {}
+        returns: u32
+        timeout: 1000
+      - name: send_u64
+        from: client
+        to: server
+        args: { value: u64 }
+        oneway: true
+      - name: send_u64
+        from: server
+        to: client
+        args: { value: u64 }
+        oneway: true
+      - name: get_u64
+        from: client
+        to: server
+        args: {}
+        returns: u64
+        timeout: 1000
+      - name: get_u64
+        from: server
+        to: client
+        args: {}
+        returns: u64
+        timeout: 1000
+      - name: send_u8
+        from: client
+        to: server
+        args: { value: u8 }
+        oneway: true
+      - name: send_u8
+        from: server
+        to: client
+        args: { value: u8 }
+        oneway: true
+      - name: get_u8
+        from: client
+        to: server
+        args: {}
+        returns: u8
+        timeout: 1000
+      - name: get_u8
+        from: server
+        to: client
+        args: {}
+        returns: u8
+        timeout: 1000
+  - namespace: user_defined
+    api:
+      - name: send_token
+        from: client
+        to: server
+        args: { value: token }
+        oneway: true
+      - name: send_token
+        from: server
+        to: client
+        args: { value: token }
+        oneway: true
+      - name: get_token
+        from: client
+        to: server
+        args: {}
+        returns: token
+        timeout: 1000
+      - name: get_token
+        from: server
+        to: client
+        args: {}
+        returns: token
+        timeout: 1000
+      - name: send_status
+        from: client
+        to: server
+        args: { value: status }
+        oneway: true
+      - name: send_status
+        from: server
+        to: client
+        args: { value: status }
+        oneway: true
+      - name: get_status
+        from: client
+        to: server
+        args: {}
+        returns: status
+        timeout: 1000
+      - name: get_status
+        from: server
+        to: client
+        args: {}
+        returns: status
+        timeout: 1000
+      - name: send_login_result
+        from: client
+        to: server
+        args: { value: login_result }
+        oneway: true
+      - name: send_login_result
+        from: server
+        to: client
+        args: { value: login_result }
+        oneway: true
+      - name: get_login_result
+        from: client
+        to: server
+        args: {}
+        returns: login_result
+        timeout: 1000
+      - name: get_login_result
+        from: server
+        to: client
+        args: {}
+        returns: login_result
+        timeout: 1000
+      - name: send_list_string
+        from: client
+        to: server
+        args: { value: "list[string]" }
+        oneway: true
+      - name: send_list_string
+        from: server
+        to: client
+        args: { value: "list[string]" }
+        oneway: true
+      - name: get_list_string
+        from: client
+        to: server
+        args: {}
+        returns: "list[string]"
+        timeout: 1000
+      - name: get_list_string
+        from: server
+        to: client
+        args: {}
+        returns: "list[string]"
+        timeout: 1000
+      - name: send_map_string_i32
+        from: client
+        to: server
+        args: { value: "map[string, i32]" }
+        oneway: true
+      - name: send_map_string_i32
+        from: server
+        to: client
+        args: { value: "map[string, i32]" }
+        oneway: true
+      - name: get_map_string_i32
+        from: client
+        to: server
+        args: {}
+        returns: "map[string, i32]"
+        timeout: 1000
+      - name: get_map_string_i32
+        from: server
+        to: client
+        args: {}
+        returns: "map[string, i32]"
+        timeout: 1000
+      - name: send_list_token
+        from: client
+        to: server
+        args: { value: "list[token]" }
+        oneway: true
+      - name: send_list_token
+        from: server
+        to: client
+        args: { value: "list[token]" }
+        oneway: true
+      - name: get_list_token
+        from: client
+        to: server
+        args: {}
+        returns: "list[token]"
+        timeout: 1000
+      - name: get_list_token
+        from: server
+        to: client
+        args: {}
+        returns: "list[token]"
+        timeout: 1000
+      - name: send_map_string_list_status
+        from: client
+        to: server
+        args: { value: "map[string, list[status]]" }
+        oneway: true
+      - name: send_map_string_list_status
+        from: server
+        to: client
+        args: { value: "map[string, list[status]]" }
+        oneway: true
+      - name: get_map_string_list_status
+        from: client
+        to: server
+        args: {}
+        returns: "map[string, list[status]]"
+        timeout: 1000
+      - name: get_map_string_list_status
+        from: server
+        to: client
+        args: {}
+        returns: "map[string, list[status]]"
+        timeout: 1000

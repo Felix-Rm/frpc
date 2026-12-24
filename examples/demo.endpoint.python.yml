@@ -1,0 +1,39 @@
+api: demo.frpc.yaml
+participants:
+  self: client
+  remote: server
+generation:
+  language: python
+  codestyle:
+    classes: PascalCase
+    functions: snake_case
+    types: PascalCase
+    members: m_snake_case
+    enums: PascalCase
+  files:
+    outbound-api:
+      classname: OutboundApi
+      import: generated.client_server.outbound_api
+      path: generated/client_server/outbound_api.py
+    inbound-api:
+      classname: InboundApi
+      import: generated.client_server.inbound_api
+      path: generated/client_server/inbound_api.py
+    connector:
+      classname: Connector
+      import: generated.connector
+      path: generated/connector.py
+    codec:
+      classname: Codec
+      import: generated.client_server.codec
+      path: generated/client_server/codec.py
+      user-defined: false
+    types:
+      classname: Types
+      import: generated.client_server.types
+      path: generated/client_server/types.py
+    frpc_config:
+      classname: Config
+      import: generated.config
+      path: generated/config.py
+      user-defined: false
