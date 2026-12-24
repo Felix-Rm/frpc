@@ -1,0 +1,957 @@
+version: "1.0.0"
+participants:
+  - client
+  - server
+
+data_types:
+  struct_type:
+    kind: struct
+    fields:
+      text: string
+      number: i64
+  enum_type:
+    kind: enum
+    variants: [alpha, beta, gamma]
+  alternative:
+    kind: alternative
+    variants:
+      item: struct_type
+      text: string
+
+api:
+  - namespace: builtins
+    api:
+      - name: empty
+        from: client
+        to: server
+        args: {}
+        returns: void
+        timeout: 1000
+      - name: empty
+        from: server
+        to: client
+        args: {}
+        returns: void
+        timeout: 1000
+      - name: set_bool
+        from: client
+        to: server
+        args: { value: bool }
+        oneway: true
+      - name: set_bool
+        from: server
+        to: client
+        args: { value: bool }
+        oneway: true
+      - name: set_bool_reply
+        from: client
+        to: server
+        args: { value: bool }
+        returns: void
+        timeout: 1000
+      - name: set_bool_reply
+        from: server
+        to: client
+        args: { value: bool }
+        returns: void
+        timeout: 1000
+      - name: get_bool
+        from: client
+        to: server
+        args: {}
+        returns: bool
+        timeout: 1000
+      - name: get_bool
+        from: server
+        to: client
+        args: {}
+        returns: bool
+        timeout: 1000
+      - name: echo_bool
+        from: client
+        to: server
+        args: { value: bool }
+        returns: bool
+        timeout: 1000
+      - name: echo_bool
+        from: server
+        to: client
+        args: { value: bool }
+        returns: bool
+        timeout: 1000
+      - name: set_bytes
+        from: client
+        to: server
+        args: { value: bytes }
+        oneway: true
+      - name: set_bytes
+        from: server
+        to: client
+        args: { value: bytes }
+        oneway: true
+      - name: set_bytes_reply
+        from: client
+        to: server
+        args: { value: bytes }
+        returns: void
+        timeout: 1000
+      - name: set_bytes_reply
+        from: server
+        to: client
+        args: { value: bytes }
+        returns: void
+        timeout: 1000
+      - name: get_bytes
+        from: client
+        to: server
+        args: {}
+        returns: bytes
+        timeout: 1000
+      - name: get_bytes
+        from: server
+        to: client
+        args: {}
+        returns: bytes
+        timeout: 1000
+      - name: echo_bytes
+        from: client
+        to: server
+        args: { value: bytes }
+        returns: bytes
+        timeout: 1000
+      - name: echo_bytes
+        from: server
+        to: client
+        args: { value: bytes }
+        returns: bytes
+        timeout: 1000
+      - name: set_f32
+        from: client
+        to: server
+        args: { value: f32 }
+        oneway: true
+      - name: set_f32
+        from: server
+        to: client
+        args: { value: f32 }
+        oneway: true
+      - name: set_f32_reply
+        from: client
+        to: server
+        args: { value: f32 }
+        returns: void
+        timeout: 1000
+      - name: set_f32_reply
+        from: server
+        to: client
+        args: { value: f32 }
+        returns: void
+        timeout: 1000
+      - name: get_f32
+        from: client
+        to: server
+        args: {}
+        returns: f32
+        timeout: 1000
+      - name: get_f32
+        from: server
+        to: client
+        args: {}
+        returns: f32
+        timeout: 1000
+      - name: echo_f32
+        from: client
+        to: server
+        args: { value: f32 }
+        returns: f32
+        timeout: 1000
+      - name: echo_f32
+        from: server
+        to: client
+        args: { value: f32 }
+        returns: f32
+        timeout: 1000
+      - name: set_f64
+        from: client
+        to: server
+        args: { value: f64 }
+        oneway: true
+      - name: set_f64
+        from: server
+        to: client
+        args: { value: f64 }
+        oneway: true
+      - name: set_f64_reply
+        from: client
+        to: server
+        args: { value: f64 }
+        returns: void
+        timeout: 1000
+      - name: set_f64_reply
+        from: server
+        to: client
+        args: { value: f64 }
+        returns: void
+        timeout: 1000
+      - name: get_f64
+        from: client
+        to: server
+        args: {}
+        returns: f64
+        timeout: 1000
+      - name: get_f64
+        from: server
+        to: client
+        args: {}
+        returns: f64
+        timeout: 1000
+      - name: echo_f64
+        from: client
+        to: server
+        args: { value: f64 }
+        returns: f64
+        timeout: 1000
+      - name: echo_f64
+        from: server
+        to: client
+        args: { value: f64 }
+        returns: f64
+        timeout: 1000
+      - name: set_i16
+        from: client
+        to: server
+        args: { value: i16 }
+        oneway: true
+      - name: set_i16
+        from: server
+        to: client
+        args: { value: i16 }
+        oneway: true
+      - name: set_i16_reply
+        from: client
+        to: server
+        args: { value: i16 }
+        returns: void
+        timeout: 1000
+      - name: set_i16_reply
+        from: server
+        to: client
+        args: { value: i16 }
+        returns: void
+        timeout: 1000
+      - name: get_i16
+        from: client
+        to: server
+        args: {}
+        returns: i16
+        timeout: 1000
+      - name: get_i16
+        from: server
+        to: client
+        args: {}
+        returns: i16
+        timeout: 1000
+      - name: echo_i16
+        from: client
+        to: server
+        args: { value: i16 }
+        returns: i16
+        timeout: 1000
+      - name: echo_i16
+        from: server
+        to: client
+        args: { value: i16 }
+        returns: i16
+        timeout: 1000
+      - name: set_i32
+        from: client
+        to: server
+        args: { value: i32 }
+        oneway: true
+      - name: set_i32
+        from: server
+        to: client
+        args: { value: i32 }
+        oneway: true
+      - name: set_i32_reply
+        from: client
+        to: server
+        args: { value: i32 }
+        returns: void
+        timeout: 1000
+      - name: set_i32_reply
+        from: server
+        to: client
+        args: { value: i32 }
+        returns: void
+        timeout: 1000
+      - name: get_i32
+        from: client
+        to: server
+        args: {}
+        returns: i32
+        timeout: 1000
+      - name: get_i32
+        from: server
+        to: client
+        args: {}
+        returns: i32
+        timeout: 1000
+      - name: echo_i32
+        from: client
+        to: server
+        args: { value: i32 }
+        returns: i32
+        timeout: 1000
+      - name: echo_i32
+        from: server
+        to: client
+        args: { value: i32 }
+        returns: i32
+        timeout: 1000
+      - name: set_i64
+        from: client
+        to: server
+        args: { value: i64 }
+        oneway: true
+      - name: set_i64
+        from: server
+        to: client
+        args: { value: i64 }
+        oneway: true
+      - name: set_i64_reply
+        from: client
+        to: server
+        args: { value: i64 }
+        returns: void
+        timeout: 1000
+      - name: set_i64_reply
+        from: server
+        to: client
+        args: { value: i64 }
+        returns: void
+        timeout: 1000
+      - name: get_i64
+        from: client
+        to: server
+        args: {}
+        returns: i64
+        timeout: 1000
+      - name: get_i64
+        from: server
+        to: client
+        args: {}
+        returns: i64
+        timeout: 1000
+      - name: echo_i64
+        from: client
+        to: server
+        args: { value: i64 }
+        returns: i64
+        timeout: 1000
+      - name: echo_i64
+        from: server
+        to: client
+        args: { value: i64 }
+        returns: i64
+        timeout: 1000
+      - name: set_i8
+        from: client
+        to: server
+        args: { value: i8 }
+        oneway: true
+      - name: set_i8
+        from: server
+        to: client
+        args: { value: i8 }
+        oneway: true
+      - name: set_i8_reply
+        from: client
+        to: server
+        args: { value: i8 }
+        returns: void
+        timeout: 1000
+      - name: set_i8_reply
+        from: server
+        to: client
+        args: { value: i8 }
+        returns: void
+        timeout: 1000
+      - name: get_i8
+        from: client
+        to: server
+        args: {}
+        returns: i8
+        timeout: 1000
+      - name: get_i8
+        from: server
+        to: client
+        args: {}
+        returns: i8
+        timeout: 1000
+      - name: echo_i8
+        from: client
+        to: server
+        args: { value: i8 }
+        returns: i8
+        timeout: 1000
+      - name: echo_i8
+        from: server
+        to: client
+        args: { value: i8 }
+        returns: i8
+        timeout: 1000
+      - name: set_string
+        from: client
+        to: server
+        args: { value: string }
+        oneway: true
+      - name: set_string
+        from: server
+        to: client
+        args: { value: string }
+        oneway: true
+      - name: set_string_reply
+        from: client
+        to: server
+        args: { value: string }
+        returns: void
+        timeout: 1000
+      - name: set_string_reply
+        from: server
+        to: client
+        args: { value: string }
+        returns: void
+        timeout: 1000
+      - name: get_string
+        from: client
+        to: server
+        args: {}
+        returns: string
+        timeout: 1000
+      - name: get_string
+        from: server
+        to: client
+        args: {}
+        returns: string
+        timeout: 1000
+      - name: echo_string
+        from: client
+        to: server
+        args: { value: string }
+        returns: string
+        timeout: 1000
+      - name: echo_string
+        from: server
+        to: client
+        args: { value: string }
+        returns: string
+        timeout: 1000
+      - name: set_u16
+        from: client
+        to: server
+        args: { value: u16 }
+        oneway: true
+      - name: set_u16
+        from: server
+        to: client
+        args: { value: u16 }
+        oneway: true
+      - name: set_u16_reply
+        from: client
+        to: server
+        args: { value: u16 }
+        returns: void
+        timeout: 1000
+      - name: set_u16_reply
+        from: server
+        to: client
+        args: { value: u16 }
+        returns: void
+        timeout: 1000
+      - name: get_u16
+        from: client
+        to: server
+        args: {}
+        returns: u16
+        timeout: 1000
+      - name: get_u16
+        from: server
+        to: client
+        args: {}
+        returns: u16
+        timeout: 1000
+      - name: echo_u16
+        from: client
+        to: server
+        args: { value: u16 }
+        returns: u16
+        timeout: 1000
+      - name: echo_u16
+        from: server
+        to: client
+        args: { value: u16 }
+        returns: u16
+        timeout: 1000
+      - name: set_u32
+        from: client
+        to: server
+        args: { value: u32 }
+        oneway: true
+      - name: set_u32
+        from: server
+        to: client
+        args: { value: u32 }
+        oneway: true
+      - name: set_u32_reply
+        from: client
+        to: server
+        args: { value: u32 }
+        returns: void
+        timeout: 1000
+      - name: set_u32_reply
+        from: server
+        to: client
+        args: { value: u32 }
+        returns: void
+        timeout: 1000
+      - name: get_u32
+        from: client
+        to: server
+        args: {}
+        returns: u32
+        timeout: 1000
+      - name: get_u32
+        from: server
+        to: client
+        args: {}
+        returns: u32
+        timeout: 1000
+      - name: echo_u32
+        from: client
+        to: server
+        args: { value: u32 }
+        returns: u32
+        timeout: 1000
+      - name: echo_u32
+        from: server
+        to: client
+        args: { value: u32 }
+        returns: u32
+        timeout: 1000
+      - name: set_u64
+        from: client
+        to: server
+        args: { value: u64 }
+        oneway: true
+      - name: set_u64
+        from: server
+        to: client
+        args: { value: u64 }
+        oneway: true
+      - name: set_u64_reply
+        from: client
+        to: server
+        args: { value: u64 }
+        returns: void
+        timeout: 1000
+      - name: set_u64_reply
+        from: server
+        to: client
+        args: { value: u64 }
+        returns: void
+        timeout: 1000
+      - name: get_u64
+        from: client
+        to: server
+        args: {}
+        returns: u64
+        timeout: 1000
+      - name: get_u64
+        from: server
+        to: client
+        args: {}
+        returns: u64
+        timeout: 1000
+      - name: echo_u64
+        from: client
+        to: server
+        args: { value: u64 }
+        returns: u64
+        timeout: 1000
+      - name: echo_u64
+        from: server
+        to: client
+        args: { value: u64 }
+        returns: u64
+        timeout: 1000
+      - name: set_u8
+        from: client
+        to: server
+        args: { value: u8 }
+        oneway: true
+      - name: set_u8
+        from: server
+        to: client
+        args: { value: u8 }
+        oneway: true
+      - name: set_u8_reply
+        from: client
+        to: server
+        args: { value: u8 }
+        returns: void
+        timeout: 1000
+      - name: set_u8_reply
+        from: server
+        to: client
+        args: { value: u8 }
+        returns: void
+        timeout: 1000
+      - name: get_u8
+        from: client
+        to: server
+        args: {}
+        returns: u8
+        timeout: 1000
+      - name: get_u8
+        from: server
+        to: client
+        args: {}
+        returns: u8
+        timeout: 1000
+      - name: echo_u8
+        from: client
+        to: server
+        args: { value: u8 }
+        returns: u8
+        timeout: 1000
+      - name: echo_u8
+        from: server
+        to: client
+        args: { value: u8 }
+        returns: u8
+        timeout: 1000
+  - namespace: user_defined
+    api:
+      - name: set_struct
+        from: client
+        to: server
+        args: { value: struct_type }
+        oneway: true
+      - name: set_struct
+        from: server
+        to: client
+        args: { value: struct_type }
+        oneway: true
+      - name: set_struct_reply
+        from: client
+        to: server
+        args: { value: struct_type }
+        returns: void
+        timeout: 1000
+      - name: set_struct_reply
+        from: server
+        to: client
+        args: { value: struct_type }
+        returns: void
+        timeout: 1000
+      - name: get_struct
+        from: client
+        to: server
+        args: {}
+        returns: struct_type
+        timeout: 1000
+      - name: get_struct
+        from: server
+        to: client
+        args: {}
+        returns: struct_type
+        timeout: 1000
+      - name: echo_struct
+        from: client
+        to: server
+        args: { value: struct_type }
+        returns: struct_type
+        timeout: 1000
+      - name: echo_struct
+        from: server
+        to: client
+        args: { value: struct_type }
+        returns: struct_type
+        timeout: 1000
+      - name: set_enum
+        from: client
+        to: server
+        args: { value: enum_type }
+        oneway: true
+      - name: set_enum
+        from: server
+        to: client
+        args: { value: enum_type }
+        oneway: true
+      - name: set_enum_reply
+        from: client
+        to: server
+        args: { value: enum_type }
+        returns: void
+        timeout: 1000
+      - name: set_enum_reply
+        from: server
+        to: client
+        args: { value: enum_type }
+        returns: void
+        timeout: 1000
+      - name: get_enum
+        from: client
+        to: server
+        args: {}
+        returns: enum_type
+        timeout: 1000
+      - name: get_enum
+        from: server
+        to: client
+        args: {}
+        returns: enum_type
+        timeout: 1000
+      - name: echo_enum
+        from: client
+        to: server
+        args: { value: enum_type }
+        returns: enum_type
+        timeout: 1000
+      - name: echo_enum
+        from: server
+        to: client
+        args: { value: enum_type }
+        returns: enum_type
+        timeout: 1000
+      - name: set_alternative
+        from: client
+        to: server
+        args: { value: alternative }
+        oneway: true
+      - name: set_alternative
+        from: server
+        to: client
+        args: { value: alternative }
+        oneway: true
+      - name: set_alternative_reply
+        from: client
+        to: server
+        args: { value: alternative }
+        returns: void
+        timeout: 1000
+      - name: set_alternative_reply
+        from: server
+        to: client
+        args: { value: alternative }
+        returns: void
+        timeout: 1000
+      - name: get_alternative
+        from: client
+        to: server
+        args: {}
+        returns: alternative
+        timeout: 1000
+      - name: get_alternative
+        from: server
+        to: client
+        args: {}
+        returns: alternative
+        timeout: 1000
+      - name: echo_alternative
+        from: client
+        to: server
+        args: { value: alternative }
+        returns: alternative
+        timeout: 1000
+      - name: echo_alternative
+        from: server
+        to: client
+        args: { value: alternative }
+        returns: alternative
+        timeout: 1000
+      - name: set_list
+        from: client
+        to: server
+        args: { value: "list[string]" }
+        oneway: true
+      - name: set_list
+        from: server
+        to: client
+        args: { value: "list[string]" }
+        oneway: true
+      - name: set_list_reply
+        from: client
+        to: server
+        args: { value: "list[string]" }
+        returns: void
+        timeout: 1000
+      - name: set_list_reply
+        from: server
+        to: client
+        args: { value: "list[string]" }
+        returns: void
+        timeout: 1000
+      - name: get_list
+        from: client
+        to: server
+        args: {}
+        returns: "list[string]"
+        timeout: 1000
+      - name: get_list
+        from: server
+        to: client
+        args: {}
+        returns: "list[string]"
+        timeout: 1000
+      - name: echo_list
+        from: client
+        to: server
+        args: { value: "list[string]" }
+        returns: "list[string]"
+        timeout: 1000
+      - name: echo_list
+        from: server
+        to: client
+        args: { value: "list[string]" }
+        returns: "list[string]"
+        timeout: 1000
+      - name: set_list_struct
+        from: client
+        to: server
+        args: { value: "list[struct_type]" }
+        oneway: true
+      - name: set_list_struct
+        from: server
+        to: client
+        args: { value: "list[struct_type]" }
+        oneway: true
+      - name: set_list_struct_reply
+        from: client
+        to: server
+        args: { value: "list[struct_type]" }
+        returns: void
+        timeout: 1000
+      - name: set_list_struct_reply
+        from: server
+        to: client
+        args: { value: "list[struct_type]" }
+        returns: void
+        timeout: 1000
+      - name: get_list_struct
+        from: client
+        to: server
+        args: {}
+        returns: "list[struct_type]"
+        timeout: 1000
+      - name: get_list_struct
+        from: server
+        to: client
+        args: {}
+        returns: "list[struct_type]"
+        timeout: 1000
+      - name: echo_list_struct
+        from: client
+        to: server
+        args: { value: "list[struct_type]" }
+        returns: "list[struct_type]"
+        timeout: 1000
+      - name: echo_list_struct
+        from: server
+        to: client
+        args: { value: "list[struct_type]" }
+        returns: "list[struct_type]"
+        timeout: 1000
+      - name: set_map
+        from: client
+        to: server
+        args: { value: "map[string, i32]" }
+        oneway: true
+      - name: set_map
+        from: server
+        to: client
+        args: { value: "map[string, i32]" }
+        oneway: true
+      - name: set_map_reply
+        from: client
+        to: server
+        args: { value: "map[string, i32]" }
+        returns: void
+        timeout: 1000
+      - name: set_map_reply
+        from: server
+        to: client
+        args: { value: "map[string, i32]" }
+        returns: void
+        timeout: 1000
+      - name: get_map
+        from: client
+        to: server
+        args: {}
+        returns: "map[string, i32]"
+        timeout: 1000
+      - name: get_map
+        from: server
+        to: client
+        args: {}
+        returns: "map[string, i32]"
+        timeout: 1000
+      - name: echo_map
+        from: client
+        to: server
+        args: { value: "map[string, i32]" }
+        returns: "map[string, i32]"
+        timeout: 1000
+      - name: echo_map
+        from: server
+        to: client
+        args: { value: "map[string, i32]" }
+        returns: "map[string, i32]"
+        timeout: 1000
+      - name: set_map_list_enum
+        from: client
+        to: server
+        args: { value: "map[string, list[enum_type]]" }
+        oneway: true
+      - name: set_map_list_enum
+        from: server
+        to: client
+        args: { value: "map[string, list[enum_type]]" }
+        oneway: true
+      - name: set_map_list_enum_reply
+        from: client
+        to: server
+        args: { value: "map[string, list[enum_type]]" }
+        returns: void
+        timeout: 1000
+      - name: set_map_list_enum_reply
+        from: server
+        to: client
+        args: { value: "map[string, list[enum_type]]" }
+        returns: void
+        timeout: 1000
+      - name: get_map_list_enum
+        from: client
+        to: server
+        args: {}
+        returns: "map[string, list[enum_type]]"
+        timeout: 1000
+      - name: get_map_list_enum
+        from: server
+        to: client
+        args: {}
+        returns: "map[string, list[enum_type]]"
+        timeout: 1000
+      - name: echo_map_list_enum
+        from: client
+        to: server
+        args: { value: "map[string, list[enum_type]]" }
+        returns: "map[string, list[enum_type]]"
+        timeout: 1000
+      - name: echo_map_list_enum
+        from: server
+        to: client
+        args: { value: "map[string, list[enum_type]]" }
+        returns: "map[string, list[enum_type]]"
+        timeout: 1000

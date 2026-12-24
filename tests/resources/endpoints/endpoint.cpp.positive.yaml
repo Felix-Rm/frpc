@@ -1,0 +1,58 @@
+api: ../surfaces/surface.positive.yaml
+participants:
+  self: client
+  remote: server
+generation:
+  language: cpp
+  codestyle:
+    classes: snake_case
+    functions: snake_case
+    types: snake_case
+    members: snake_case
+    enums: snake_case
+  files:
+    outbound-api:
+      classname: outbound_api
+      namespace: frpc::outbound
+      import: generated/outbound_api.hpp
+      header: generated/outbound_api.hpp
+      source: generated/outbound_api.cpp
+      impl: generated/outbound_api.ipp
+      impl-import: generated/outbound_api.ipp
+    inbound-api:
+      classname: inbound_api
+      namespace: frpc::inbound
+      import: generated/inbound_api.hpp
+      header: generated/inbound_api.hpp
+      source: generated/inbound_api.cpp
+      impl: generated/inbound_api.ipp
+      impl-import: generated/inbound_api.ipp
+    connector:
+      classname: connector
+      namespace: frpc::connector
+      import: generated/connector.hpp
+      header: generated/connector.hpp
+      source: generated/connector.cpp
+      impl: generated/connector.ipp
+      impl-import: generated/connector.ipp
+    codec:
+      classname: codec
+      namespace: frpc::codec
+      import: generated/codec.hpp
+      header: generated/codec.hpp
+      impl: generated/codec.ipp
+      impl-import: generated/codec.ipp
+      user-defined: false
+    types:
+      classname: types
+      namespace: frpc::types
+      import: generated/types.hpp
+      header: generated/types.hpp
+    frpc_config:
+      classname: config
+      namespace: frpc::config
+      import: generated/config.hpp
+      header: generated/config.hpp
+      impl: generated/config.ipp
+      impl-import: generated/config.ipp
+      user-defined: false

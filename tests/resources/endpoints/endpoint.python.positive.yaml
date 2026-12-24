@@ -1,0 +1,39 @@
+api: ../surfaces/surface.positive.yaml
+participants:
+  self: client
+  remote: server
+generation:
+  language: python
+  codestyle:
+    classes: PascalCase
+    functions: snake_case
+    types: PascalCase
+    members: snake_case
+    enums: PascalCase
+  files:
+    outbound-api:
+      classname: OutboundApi
+      import: generated.outbound_api
+      path: generated/outbound_api.py
+    inbound-api:
+      classname: InboundApi
+      import: generated.inbound_api
+      path: generated/inbound_api.py
+    connector:
+      classname: Connector
+      import: generated.connector
+      path: generated/connector.py
+    codec:
+      classname: Codec
+      import: generated.codec
+      path: generated/codec.py
+      user-defined: false
+    types:
+      classname: Types
+      import: generated.types
+      path: generated/types.py
+    frpc_config:
+      classname: FrpcConfig
+      import: generated.config
+      path: generated/config.py
+      user-defined: false

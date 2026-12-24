@@ -1,0 +1,17 @@
+api: ../surfaces/surface.positive.yaml
+participants:
+  self: client
+  remote: server
+generation:
+  language: typescript
+  codestyle:
+    classes: PascalCase
+    functions: camelCase
+    types: PascalCase
+    members: camelCase
+    enums: PascalCase
+  files:
+    outbound-api:
+      classname: OutboundApi
+      import: ./connector.js
+      path: generated/outbound-api.ts

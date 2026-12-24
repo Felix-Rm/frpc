@@ -1,0 +1,35 @@
+api: ../surfaces/surface.positive.yaml
+participants:
+  self: client
+  remote: client
+generation:
+  language: javascript
+  codestyle:
+    classes: PascalCase
+    functions: camelCase
+    types: PascalCase
+    members: camelCase
+    enums: PascalCase
+  files:
+    outbound-api:
+      classname: OutboundApi
+      import: ./connector.js
+      path: generated/outbound-api.js
+    inbound-api:
+      classname: InboundApi
+      import: ./connector.js
+      path: generated/inbound-api.js
+    connector:
+      classname: Connector
+      import: ./connector.js
+      path: generated/connector.js
+    codec:
+      classname: Codec
+      import: ./codec.js
+      path: generated/codec.js
+      user-defined: false
+    frpc_config:
+      classname: FrpcConfig
+      import: ./config.js
+      path: generated/config.js
+      user-defined: false
