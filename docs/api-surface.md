@@ -1,41 +1,45 @@
-# API surface YAML
+# API surface
 
-Defines the shared RPC contract: who talks, which types exist, and which calls exist.
-
-Identifiers are lowercased (uppercase in the file warns at codegen).
-
-## Overview
+The API surface is the shared contract for one RPC network: who the participants are, which types exist, and which calls those participants may make.
 
 ```yaml
 version: "1.0.0"
 participants:
   - client
   - server
-data_types: { ... }
-api: [ ... ]
+data_types: {}
+api: []
 ```
 
-- `version` - `MAJOR.MINOR.PATCH` string (mismatch detection)
-- `participants` - non-empty list of names
-- `data_types` - optional named types (default `{}`)
-- `api` - leaves and/or namespaces
+| key | role |
+| --- | --- |
+| `version` | required `MAJOR.MINOR.PATCH` string, for example `"1.0.0"` |
+| `participants` | non-empty list of participant names |
+| `data_types` | optional mapping of named types; omitted means `{}` |
+| `api` | required list of RPC leaves and namespaces |
 
-## Builtin types
+Identifiers are stored in lowercase. An uppercase letter in a name, field, variant, participant, or namespace is lowercased and reported as a warning.
+
+Unknown keys are errors. Named types must be acyclic, and every named type used by a field, argument, or return must exist.
+
+## Types
+
+Builtin type strings:
+
+| kind | names |
+| --- | --- |
+| primitives | `bool`, `i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32`, `u64`, `f32`, `f64`, `string`, `bytes` |
+| containers | `list[T]`, `map[K, V]` |
+
+`T` and `V` may be a builtin, a named type, or another container. Map keys are `string`, `bytes`, or an integer builtin. `void` is allowed only as `returns: void`. That call still waits for an empty reply.
 
 ```yaml
-# primitives
-bool, i8, i16, i32, i64, u8, u16, u32, u64, f32, f64, string, bytes
-
-# containers (as type strings)
 list[i32]
 map[string, token]
-list[login_result]    # alternatives allowed in list/map values
+list[login_result]
 ```
 
-`void` only as `returns: void` (empty response, still a round-trip).
-Map keys: `string`, `bytes`, or an integer builtin.
-
-## Struct
+### Struct
 
 ```yaml
 token:
@@ -45,9 +49,9 @@ token:
     expires_at: i64
 ```
 
-File order of `fields` is serialize order.
+Fields are encoded in file order.
 
-## Enum
+### Enum
 
 ```yaml
 status:
@@ -55,9 +59,9 @@ status:
   variants: [ok, err, pending]
 ```
 
-Name-only variants. Wire tag = hash(name), not position.
+Variants are names only. The wire tag is derived from the variant name, not from its position in the list.
 
-## Alternative
+### Alternative
 
 ```yaml
 login_result:
@@ -67,9 +71,11 @@ login_result:
     err: string
 ```
 
-Tagged union. Wire: hash(variant name) then payload. Only via `data_types` (no inline form).
+An alternative is a tagged union declared in `data_types`. The wire form is the variant-name tag, then that variant's payload.
 
-## Leaf RPC
+## Calls
+
+Each leaf is one directed RPC.
 
 ```yaml
 - name: ping
@@ -87,10 +93,21 @@ Tagged union. Wire: hash(variant name) then payload. Only via `data_types` (no i
   oneway: true
 ```
 
-Required: `name`, `from`, `to`, `args`. Exactly one of `returns` or `oneway: true`.
-Optional `timeout` (ms) only with `returns`. `from` != `to`, both in `participants`.
+| key | role |
+| --- | --- |
+| `name`, `from`, `to`, `args` | required |
+| `returns` or `oneway: true` | exactly one of these |
+| `timeout` | optional milliseconds; allowed only with `returns` |
 
-## Namespace
+`from` and `to` must be different participants from the surface. `args` is a mapping of argument name to type string; file order is encode order. `args: {}` or `args:` with no entries means the call takes no arguments.
+
+`returns: void` is an empty round-trip. `oneway: true` sends the arguments and does not wait for a reply.
+
+When `timeout` is omitted, or set to `0`, a reply call has no timeout. A positive value is the timeout in milliseconds. Pending timeouts are checked when the connector receives data.
+
+The same name may appear twice when the direction differs. One fully qualified name in one direction may appear only once.
+
+## Namespaces
 
 ```yaml
 - namespace: auth
@@ -104,7 +121,7 @@ Optional `timeout` (ms) only with `returns`. `from` != `to`, both in `participan
       returns: login_result
 ```
 
-FQN is dotted, e.g. `auth.login`. Nesting may recurse.
+Namespaces nest. The fully qualified name is dotted, for example `auth.login`.
 
 ## Full example
 

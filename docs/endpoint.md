@@ -1,12 +1,10 @@
-# Endpoint YAML
+# Endpoint
 
-Tells `frpc-generate` what to build for one local peer in one language.
+An endpoint YAML tells `frpc-generate` what to emit for one local participant in one language.
 
 ```bash
-uv run frpc-generate <endpoint.yml>
+uv run frpc-generate examples/demo.endpoint.python.yml
 ```
-
-## Target
 
 ```yaml
 api: demo.frpc.yaml
@@ -14,49 +12,63 @@ participants:
   self: client
   remote: server
 generation:
-  language: cpp    # cpp | python | typescript | javascript
+  language: python
+  prefix: frpc
   codestyle:
     classes: PascalCase
     functions: snake_case
     types: PascalCase
     members: m_snake_case
     enums: PascalCase
-  files: { ... }   # shape depends on language (see below)
+  files:
+    # six required roles
 ```
 
-- `api` - path to the API surface YAML
-- `participants.self` / `participants.remote` - must be participants in the surface
-- `generation.codestyle` - required; naming for generated classes, functions, types, members, and enum variants (`snake_case` | `camelCase` | `PascalCase` | `m_snake_case`)
-- Paths under `files` are relative to the endpoint file (or absolute)
+| key | role |
+| --- | --- |
+| `api` | path to the API surface YAML |
+| `participants.self` | local participant; must exist on the surface |
+| `participants.remote` | peer participant; must exist on the surface and differ from `self` |
+| `generation.language` | `cpp`, `python`, `typescript`, or `javascript` |
+| `generation.prefix` | optional name prefix for generated helper and codec names; default `frpc` |
+| `generation.codestyle` | required naming for classes, functions, types, members, and enum variants |
+| `generation.files` | the six output roles listed below |
+
+Allowed `codestyle` values are `snake_case`, `camelCase`, `PascalCase`, and `m_snake_case`. Paths under `files` are relative to the endpoint file, or absolute.
 
 ## File roles
 
-All six roles are required. Keys on each entry differ by language; every key listed for that language must be set (no omission, no defaults). Header, source, and impl splits apply only to C++.
+All six roles are required.
 
 ```yaml
 files:
-  outbound-api: { ... }   # self -> remote
-  inbound-api: { ... }    # remote -> self
-  connector: { ... }
-  codec: { ... }
-  types: { ... }
-  frpc_config: { ... }
+  outbound-api: {}   # calls from self to remote
+  inbound-api: {}    # calls from remote to self
+  connector: {}
+  codec: {}
+  types: {}
+  frpc_config: {}
 ```
 
-`user-defined` is only valid on `codec` and `frpc_config` (and must be present there).
+Every key listed for the chosen language must be present. Extra keys are errors.
 
-`frpc_config` is a language source file, not YAML. Type aliases (`*_type`) are module-scoped. Defaults ship under `resources/{cpp,python,typescript}/`. Required exports: [config.md](config.md).
+`user-defined` is required on `codec` and `frpc_config`, and is rejected on the other roles. `false` writes the generated or shipped file. `true` leaves the existing file at that path or header.
 
----
+`frpc_config` is a language source file, not YAML. Its required exports are in [config.md](config.md). The shipped defaults live under `src/frpc/resources/`.
 
-## C++ (`language: cpp`)
+`classname` names the generated type. C++ also places that type in `namespace`.
 
-Keys per entry (all required):
+## C++
+
+C++ emits a header for every role. `outbound-api`, `inbound-api`, and `connector` also emit a `.cpp` source. Those three roles, plus `codec` and `frpc_config`, emit an `.ipp` implementation header.
 
 | role | keys |
 | --- | --- |
-| `outbound-api`, `inbound-api`, `connector`, `types` | `classname`, `namespace`, `import`, `path` |
-| `codec`, `frpc_config` | `classname`, `namespace`, `import`, `path`, `user-defined` |
+| `types` | `classname`, `namespace`, `import`, `header` |
+| `outbound-api`, `inbound-api`, `connector` | `classname`, `namespace`, `import`, `header`, `source`, `impl`, `impl-import` |
+| `codec`, `frpc_config` | `classname`, `namespace`, `import`, `header`, `impl`, `impl-import`, `user-defined` |
+
+`header`, `source`, and `impl` are output paths. `import` is the string written into `#include` lines that include the public header. `impl-import` is the string written into the `#include` of the `.ipp`.
 
 ```yaml
 generation:
@@ -72,187 +84,100 @@ generation:
       classname: OutboundApi
       namespace: myproj::rpc
       import: generated/client_server/outbound_api.hpp
-      path: generated/client_server/outbound_api.hpp
+      header: generated/client_server/outbound_api.hpp
+      source: generated/client_server/outbound_api.cpp
+      impl: generated/client_server/outbound_api.ipp
+      impl-import: generated/client_server/outbound_api.ipp
     inbound-api:
       classname: InboundApi
       namespace: myproj::rpc
       import: generated/client_server/inbound_api.hpp
-      path: generated/client_server/inbound_api.hpp
+      header: generated/client_server/inbound_api.hpp
+      source: generated/client_server/inbound_api.cpp
+      impl: generated/client_server/inbound_api.ipp
+      impl-import: generated/client_server/inbound_api.ipp
     connector:
       classname: Connector
-      namespace: frpc
+      namespace: myproj::rpc
       import: generated/frpc_connector.hpp
-      path: generated/frpc_connector.hpp
+      header: generated/frpc_connector.hpp
+      source: generated/frpc_connector.cpp
+      impl: generated/frpc_connector.ipp
+      impl-import: generated/frpc_connector.ipp
     codec:
       classname: Codec
       namespace: myproj::rpc
       import: generated/client_server/codec.hpp
-      path: generated/client_server/codec.hpp
-      user-defined: true
+      header: generated/client_server/codec.hpp
+      impl: generated/client_server/codec.ipp
+      impl-import: generated/client_server/codec.ipp
+      user-defined: false
     types:
       classname: Types
       namespace: myproj::rpc
       import: generated/client_server/types.hpp
-      path: generated/client_server/types.hpp
+      header: generated/client_server/types.hpp
     frpc_config:
       classname: FrpcConfig
-      namespace: frpc
+      namespace: myproj::rpc
       import: generated/frpc_config.hpp
-      path: generated/frpc_config.hpp
-      user-defined: true
+      header: generated/frpc_config.hpp
+      impl: generated/frpc_config.ipp
+      impl-import: generated/frpc_config.ipp
+      user-defined: false
 ```
 
----
-
-## Python (`language: python`)
-
-Keys per entry (all required):
+## Python, TypeScript, and JavaScript
 
 | role | keys |
 | --- | --- |
 | `outbound-api`, `inbound-api`, `connector`, `types` | `classname`, `import`, `path` |
 | `codec`, `frpc_config` | `classname`, `import`, `path`, `user-defined` |
 
-`namespace` is not valid for Python. `import` is the full module path. Generated Python files import sibling modules relatively, so `generated.client_server.types` is written as `.types`.
+`namespace` is not valid for these languages. `path` is the output file.
 
-```yaml
-generation:
-  language: python
-  codestyle:
-    classes: PascalCase
-    functions: snake_case
-    types: PascalCase
-    members: m_snake_case
-    enums: PascalCase
-  files:
-    outbound-api:
-      classname: OutboundApi
-      import: generated.client_server.outbound_api
-      path: generated/client_server/outbound_api.py
-    inbound-api:
-      classname: InboundApi
-      import: generated.client_server.inbound_api
-      path: generated/client_server/inbound_api.py
-    connector:
-      classname: Connector
-      import: generated.frpc_connector
-      path: generated/frpc_connector.py
-    codec:
-      classname: Codec
-      import: generated.client_server.codec
-      path: generated/client_server/codec.py
-      user-defined: true
-    types:
-      classname: Types
-      import: generated.client_server.types
-      path: generated/client_server/types.py
-    frpc_config:
-      classname: FrpcConfig
-      import: generated.frpc_config
-      path: generated/frpc_config.py
-      user-defined: true
-```
+For TypeScript and JavaScript, `import` is the module specifier written into generated `import` statements. TypeScript paths end in `.ts`. JavaScript paths end in `.js`, every generated JavaScript file must share one directory, and `tsc` must be on `PATH`. JavaScript generation compiles the TypeScript sources and writes the `.js` files.
 
----
+For Python, `import` is still required. Generated files import sibling modules from the configured `path` locations, so a module in the same directory is imported as `.types`.
 
-## TypeScript (`language: typescript`)
-
-Keys per entry (all required):
-
-| role | keys |
-| --- | --- |
-| `outbound-api`, `inbound-api`, `connector`, `types` | `classname`, `import`, `path` |
-| `codec`, `frpc_config` | `classname`, `import`, `path`, `user-defined` |
-
-`namespace` is not valid for TypeScript. Type aliases stay module-level; consumers qualify with `import type * as FrpcConfig from '...'` if desired.
+Python example: [examples/demo.endpoint.python.yml](../examples/demo.endpoint.python.yml)
 
 ```yaml
 generation:
   language: typescript
   codestyle:
     classes: PascalCase
-    functions: snake_case
+    functions: camelCase
     types: PascalCase
-    members: m_snake_case
+    members: camelCase
     enums: PascalCase
   files:
     outbound-api:
       classname: OutboundApi
-      import: ./generated/client_server/outbound-api.js
-      path: generated/client_server/outbound-api.ts
+      import: ./outbound-api.js
+      path: generated/outbound-api.ts
     inbound-api:
       classname: InboundApi
-      import: ./generated/client_server/inbound-api.js
-      path: generated/client_server/inbound-api.ts
+      import: ./inbound-api.js
+      path: generated/inbound-api.ts
     connector:
       classname: Connector
-      import: ./generated/frpc-connector.js
-      path: generated/frpc-connector.ts
+      import: ./connector.js
+      path: generated/connector.ts
     codec:
       classname: Codec
-      import: ./generated/client_server/codec.js
-      path: generated/client_server/codec.ts
-      user-defined: true
+      import: ./codec.js
+      path: generated/codec.ts
+      user-defined: false
     types:
       classname: Types
-      import: ./generated/client_server/types.js
-      path: generated/client_server/types.ts
+      import: ./types.js
+      path: generated/types.ts
     frpc_config:
       classname: FrpcConfig
-      import: ./generated/frpc-config.js
-      path: generated/frpc-config.ts
-      user-defined: true
+      import: ./config.js
+      path: generated/config.ts
+      user-defined: false
 ```
 
----
-
-## JavaScript (`language: javascript`)
-
-Same keys as TypeScript. Authored/default sources are TypeScript; `frpc-generate` runs system `tsc` (must be on `PATH`) and writes `.js`.
-
-Keys per entry (all required):
-
-| role | keys |
-| --- | --- |
-| `outbound-api`, `inbound-api`, `connector`, `types` | `classname`, `import`, `path` |
-| `codec`, `frpc_config` | `classname`, `import`, `path`, `user-defined` |
-
-`namespace` is not valid for JavaScript.
-
-```yaml
-generation:
-  language: javascript
-  codestyle:
-    classes: PascalCase
-    functions: snake_case
-    types: PascalCase
-    members: m_snake_case
-    enums: PascalCase
-  files:
-    outbound-api:
-      classname: OutboundApi
-      import: ./generated/client_server/outbound-api.js
-      path: generated/client_server/outbound-api.js
-    inbound-api:
-      classname: InboundApi
-      import: ./generated/client_server/inbound-api.js
-      path: generated/client_server/inbound-api.js
-    connector:
-      classname: Connector
-      import: ./generated/frpc-connector.js
-      path: generated/frpc-connector.js
-    codec:
-      classname: Codec
-      import: ./generated/client_server/codec.js
-      path: generated/client_server/codec.js
-      user-defined: true
-    types:
-      classname: Types
-      import: ./generated/client_server/types.js
-      path: generated/client_server/types.js
-    frpc_config:
-      classname: FrpcConfig
-      import: ./generated/frpc-config.js
-      path: generated/frpc-config.js
-      user-defined: true
-```
+A JavaScript endpoint uses the same keys and `.js` paths and import specifiers.

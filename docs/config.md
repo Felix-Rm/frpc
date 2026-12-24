@@ -136,7 +136,7 @@ The map handles hashing for the simple types.
 | ---------- | ------------ | ---------------------------------------- |
 | `now_ms()` | `u32_type`   | monotonic millisecond clock for timeouts |
 
-An active call stores `timeout_ms` and `started_ms`. The call expires when `timeout_ms` is nonzero and `now_ms() - started_ms` reaches that timeout. A zero timeout means the call has no timeout.
+An active call stores `timeout_ms` and `started_ms`. The call expires when `timeout_ms` is nonzero and `now_ms() - started_ms` reaches that timeout. A zero timeout means the call has no timeout. The shipped connector checks pending timeouts when `receive_data` runs.
 
 ## Buffer types
 
@@ -188,7 +188,7 @@ The connector keeps one message buffer and uses it for send and receive. A new o
 | `subview(start)`           | `const_view_type` | view from `start` to the end       |
 | `subview(start, count)`    | `const_view_type` | view of `count` bytes from `start` |
 
-A codec cursor may advance by replacing the view with a subview, or by an equivalent in-place advance.
+A codec cursor may advance by replacing the view with a subview, or by an equivalent in-place `advance`.
 
 ### `active_call_buffer_type`
 
@@ -271,8 +271,8 @@ First completion wins.
 
 ### Python
 
-Size uses `len()`. Iteration uses the iterator protocol: `next()` yields the next value, and `StopIteration` ends the walk. `alternative_type` passes the variant index as a runtime argument: `value(i)`. `make_result()` has no type parameter; the result type comes from the assignment.
+Size uses `len()`. A list iterates as its elements. A map iterates as iterator objects: `next()` yields the current iterator, and `StopIteration` ends the walk. Views provide `advance(n)` to move the cursor in place. `alternative_type` passes the variant index as a runtime argument: `value(i)`. `make_result()` has no type parameter; the result type comes from the assignment.
 
 ### TypeScript / JavaScript
 
-Iteration uses the iterator protocol: `next()` returns `{ value, done }`. View bytes use `get(i)` / `set(i, v)`. `alternative_type` passes the variant index as a runtime argument: `value(i)`.
+A list iterates as its elements. A map iterates as iterator objects: `next()` returns `{ value, done }`. View bytes use `get(i)` / `set(i, v)`, and views provide `advance(n)` to move the cursor in place. `alternative_type` passes the variant index as a runtime argument: `value(i)`.
