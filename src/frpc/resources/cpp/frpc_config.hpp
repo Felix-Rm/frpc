@@ -8,6 +8,7 @@
 #include <string>
 #include <type_traits>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -30,201 +31,127 @@ using ${typ::f32_type} = float;
 using ${typ::f64_type} = double;
 using ${typ::size_type} = std::size_t;
 
-class ${typ::string_type} {
- public:
-  constexpr ${typ::string_type}() = default;
-  constexpr ${typ::string_type}(${typ::char_type} const* text);
-  constexpr ${typ::string_type}(${typ::string_type} const&) = default;
-  constexpr ${typ::string_type}(${typ::string_type}&&) = default;
-  constexpr ${typ::string_type}& operator=(${typ::string_type} const&) = default;
-  constexpr ${typ::string_type}& operator=(${typ::string_type}&&) = default;
-
-  constexpr ${typ::size_type} size() const;
-  constexpr ${typ::char_type}* data();
-  constexpr ${typ::char_type} const* data() const;
-  constexpr ${typ::bool_type} reserve(${typ::size_type} n);
-  constexpr ${typ::bool_type} resize(${typ::size_type} n);
-
-  constexpr ${typ::bool_type} operator==(${typ::string_type} const& other) const;
-  constexpr ${typ::bool_type} operator==(${typ::char_type} const* other) const;
-
- private:
-  std::string ${mem::storage}{};
-};
-
-class ${typ::bytes_type} {
- public:
-  constexpr ${typ::bytes_type}() = default;
-  constexpr ${typ::bytes_type}(std::initializer_list<${typ::u8_type}> values);
-  constexpr ${typ::bytes_type}(${typ::bytes_type} const&) = default;
-  constexpr ${typ::bytes_type}(${typ::bytes_type}&&) = default;
-  constexpr ${typ::bytes_type}& operator=(${typ::bytes_type} const&) = default;
-  constexpr ${typ::bytes_type}& operator=(${typ::bytes_type}&&) = default;
-
-  constexpr ${typ::size_type} size() const;
-  constexpr ${typ::u8_type}* data();
-  constexpr ${typ::u8_type} const* data() const;
-  constexpr ${typ::bool_type} reserve(${typ::size_type} n);
-  constexpr ${typ::bool_type} resize(${typ::size_type} n);
-
-  constexpr ${typ::bool_type} operator==(${typ::bytes_type} const& other) const;
-
- private:
-  std::vector<${typ::u8_type}> ${mem::storage}{};
-};
+using ${typ::string_type} = std::string;
+using ${typ::bytes_type} = std::vector<${typ::u8_type}>;
 
 template <typename T>
-class ${typ::list_type} {
- public:
-  class ${typ::iterator_type} {
-   public:
-    constexpr ${typ::iterator_type}() = default;
-    constexpr explicit ${typ::iterator_type}(T* ptr);
-    constexpr T& value() const;
-    constexpr ${typ::iterator_type} operator++();
-    constexpr ${typ::bool_type} operator!=(${typ::iterator_type} other) const;
+using ${typ::list_type} = std::vector<T>;
 
-   private:
-    T* ${mem::ptr} = nullptr;
-  };
-
-  class ${cls::const_iterator_type} {
-   public:
-    constexpr ${cls::const_iterator_type}() = default;
-    constexpr explicit ${cls::const_iterator_type}(T const* ptr);
-    constexpr T const& value() const;
-    constexpr ${cls::const_iterator_type} operator++();
-    constexpr ${typ::bool_type} operator!=(${cls::const_iterator_type} other) const;
-
-   private:
-    T const* ${mem::ptr} = nullptr;
-  };
-
-  constexpr ${typ::list_type}() = default;
-  constexpr ${typ::list_type}(std::initializer_list<T> values);
-  constexpr ${typ::list_type}(${typ::list_type} const&) = default;
-  constexpr ${typ::list_type}(${typ::list_type}&&) = default;
-  constexpr ${typ::list_type}& operator=(${typ::list_type} const&) = default;
-  constexpr ${typ::list_type}& operator=(${typ::list_type}&&) = default;
-
-  constexpr ${typ::size_type} size() const;
-  constexpr ${typ::iterator_type} begin();
-  constexpr ${typ::iterator_type} end();
-  constexpr ${cls::const_iterator_type} begin() const;
-  constexpr ${cls::const_iterator_type} end() const;
-  constexpr void push_back(T value);
-  constexpr ${typ::bool_type} reserve(${typ::size_type} n);
-  constexpr void clear();
-
- private:
-  std::vector<T> ${mem::storage}{};
+struct map_key_hash {
+  template <typename K>
+  ${typ::size_type} operator()(K const& key) const noexcept;
 };
 
 template <typename K, typename V>
-class ${typ::map_type} {
- public:
-  class ${typ::iterator_type} {
-   public:
-    using ${cls::storage_iterator} = typename std::unordered_map<K, V>::iterator;
-    ${typ::iterator_type}() = default;
-    explicit ${typ::iterator_type}(${cls::storage_iterator} it);
-    K const& key() const;
-    V& value() const;
-    ${typ::iterator_type} operator++();
-    ${typ::bool_type} operator!=(${typ::iterator_type} other) const;
+using ${typ::map_type} = std::unordered_map<K, V, map_key_hash>;
 
-   private:
-    ${cls::storage_iterator} ${mem::it}{};
-  };
+template <typename T>
+using ${typ::set_type} = std::unordered_set<T, map_key_hash>;
 
-  class ${cls::const_iterator_type} {
-   public:
-    using ${cls::storage_iterator} = typename std::unordered_map<K, V>::const_iterator;
-    ${cls::const_iterator_type}() = default;
-    explicit ${cls::const_iterator_type}(${cls::storage_iterator} it);
-    K const& key() const;
-    V const& value() const;
-    ${cls::const_iterator_type} operator++();
-    ${typ::bool_type} operator!=(${cls::const_iterator_type} other) const;
+constexpr ${typ::size_type} ${fn::string_size}(${typ::string_type} const& self);
+constexpr ${typ::char_type}* ${fn::string_data}(${typ::string_type}& self);
+constexpr ${typ::char_type} const* ${fn::string_data}(${typ::string_type} const& self);
+constexpr ${typ::bool_type} ${fn::string_reserve}(${typ::string_type}& self, ${typ::size_type} n);
+constexpr ${typ::bool_type} ${fn::string_resize}(${typ::string_type}& self, ${typ::size_type} n);
 
-   private:
-    ${cls::storage_iterator} ${mem::it}{};
-  };
+constexpr ${typ::size_type} ${fn::bytes_size}(${typ::bytes_type} const& self);
+constexpr ${typ::u8_type}* ${fn::bytes_data}(${typ::bytes_type}& self);
+constexpr ${typ::u8_type} const* ${fn::bytes_data}(${typ::bytes_type} const& self);
+constexpr ${typ::bool_type} ${fn::bytes_reserve}(${typ::bytes_type}& self, ${typ::size_type} n);
+constexpr ${typ::bool_type} ${fn::bytes_resize}(${typ::bytes_type}& self, ${typ::size_type} n);
 
-  ${typ::map_type}() = default;
-  ${typ::map_type}(std::initializer_list<std::pair<K, V>> values);
-  ${typ::map_type}(${typ::map_type} const&) = default;
-  ${typ::map_type}(${typ::map_type}&&) = default;
-  ${typ::map_type}& operator=(${typ::map_type} const&) = default;
-  ${typ::map_type}& operator=(${typ::map_type}&&) = default;
+template <typename T>
+constexpr ${typ::size_type} ${fn::list_size}(${typ::list_type}<T> const& self);
+template <typename T>
+constexpr auto ${fn::list_begin}(${typ::list_type}<T>& self);
+template <typename T>
+constexpr auto ${fn::list_begin}(${typ::list_type}<T> const& self);
+template <typename T>
+constexpr auto ${fn::list_end}(${typ::list_type}<T>& self);
+template <typename T>
+constexpr auto ${fn::list_end}(${typ::list_type}<T> const& self);
+template <typename T>
+constexpr void ${fn::list_push_back}(${typ::list_type}<T>& self, T value);
+template <typename T>
+constexpr ${typ::bool_type} ${fn::list_reserve}(${typ::list_type}<T>& self, ${typ::size_type} n);
+template <typename T>
+constexpr void ${fn::list_clear}(${typ::list_type}<T>& self);
 
-  ${typ::size_type} size() const;
-  ${typ::iterator_type} begin();
-  ${typ::iterator_type} end();
-  ${cls::const_iterator_type} begin() const;
-  ${cls::const_iterator_type} end() const;
-  void insert(K key, V value);
-  void clear();
+template <typename It>
+constexpr decltype(auto) ${fn::list_iterator_value}(It& self);
+template <typename It>
+constexpr It ${fn::list_iterator_next}(It self);
+template <typename It>
+constexpr ${typ::bool_type} ${fn::list_iterator_ne}(It const& self, It const& other);
 
- private:
-  std::unordered_map<K, V> ${mem::storage}{};
-};
+template <typename K, typename V>
+${typ::size_type} ${fn::map_size}(${typ::map_type}<K, V> const& self);
+template <typename K, typename V>
+auto ${fn::map_begin}(${typ::map_type}<K, V>& self);
+template <typename K, typename V>
+auto ${fn::map_begin}(${typ::map_type}<K, V> const& self);
+template <typename K, typename V>
+auto ${fn::map_end}(${typ::map_type}<K, V>& self);
+template <typename K, typename V>
+auto ${fn::map_end}(${typ::map_type}<K, V> const& self);
+template <typename K, typename V>
+void ${fn::map_insert}(${typ::map_type}<K, V>& self, K key, V value);
+template <typename K, typename V>
+void ${fn::map_clear}(${typ::map_type}<K, V>& self);
+
+template <typename It>
+decltype(auto) ${fn::map_iterator_key}(It& self);
+template <typename It>
+decltype(auto) ${fn::map_iterator_value}(It& self);
+template <typename It>
+It ${fn::map_iterator_next}(It self);
+template <typename It>
+${typ::bool_type} ${fn::map_iterator_ne}(It const& self, It const& other);
+
+template <typename T>
+${typ::size_type} ${fn::set_size}(${typ::set_type}<T> const& self);
+template <typename T>
+auto ${fn::set_begin}(${typ::set_type}<T>& self);
+template <typename T>
+auto ${fn::set_begin}(${typ::set_type}<T> const& self);
+template <typename T>
+auto ${fn::set_end}(${typ::set_type}<T>& self);
+template <typename T>
+auto ${fn::set_end}(${typ::set_type}<T> const& self);
+template <typename T>
+void ${fn::set_insert}(${typ::set_type}<T>& self, T value);
+template <typename T>
+${typ::bool_type} ${fn::set_reserve}(${typ::set_type}<T>& self, ${typ::size_type} n);
+template <typename T>
+void ${fn::set_clear}(${typ::set_type}<T>& self);
+
+template <typename It>
+decltype(auto) ${fn::set_iterator_value}(It& self);
+template <typename It>
+It ${fn::set_iterator_next}(It self);
+template <typename It>
+${typ::bool_type} ${fn::set_iterator_ne}(It const& self, It const& other);
 
 template <typename... Vs>
-class ${typ::alternative_type} {
- public:
-  constexpr ${typ::alternative_type}() = default;
-  template <typename V>
-    requires(!std::is_same_v<std::remove_cvref_t<V>, ${typ::alternative_type}>)
-  constexpr ${typ::alternative_type}(V&& value);
-  constexpr ${typ::alternative_type}(${typ::alternative_type} const&) = default;
-  constexpr ${typ::alternative_type}(${typ::alternative_type}&&) = default;
-  constexpr ${typ::alternative_type}& operator=(${typ::alternative_type} const&) = default;
-  constexpr ${typ::alternative_type}& operator=(${typ::alternative_type}&&) = default;
-  template <typename V>
-    requires(!std::is_same_v<std::remove_cvref_t<V>, ${typ::alternative_type}>)
-  constexpr ${typ::alternative_type}& operator=(V&& value);
+using ${typ::alternative_type} = std::variant<Vs...>;
 
-  constexpr ${typ::size_type} index() const;
-  template <${typ::size_type} I>
-  constexpr decltype(auto) value();
-  template <${typ::size_type} I>
-  constexpr decltype(auto) value() const;
-
- private:
-  std::variant<Vs...> ${mem::storage}{};
-};
+template <typename... Vs>
+constexpr ${typ::size_type} ${fn::alternative_index}(${typ::alternative_type}<Vs...> const& self);
+template <${typ::size_type} I, typename... Vs>
+constexpr decltype(auto) ${fn::alternative_value}(${typ::alternative_type}<Vs...>& self);
+template <${typ::size_type} I, typename... Vs>
+constexpr decltype(auto) ${fn::alternative_value}(${typ::alternative_type}<Vs...> const& self);
+template <typename Alt, typename V>
+constexpr Alt ${fn::make_alternative}(${typ::size_type} index, V&& value);
 
 // C++
 
 template <typename Sig>
-class ${typ::function_type};
+using ${typ::function_type} = std::function<Sig>;
 
-template <typename R, typename... Args>
-class ${typ::function_type}<R(Args...)> {
- public:
-  ${typ::function_type}() = default;
-  ${typ::function_type}(${typ::function_type} const&) = default;
-  ${typ::function_type}(${typ::function_type}&&) = default;
-  ${typ::function_type}& operator=(${typ::function_type} const&) = default;
-  ${typ::function_type}& operator=(${typ::function_type}&&) = default;
-
-  ${typ::function_type}(R (*callback)(Args...));
-  template <typename Object, typename Class>
-    requires(std::is_base_of_v<Class, Object>)
-  ${typ::function_type}(Object* object, R (Class::*target)(Args...));
-
-  explicit operator ${typ::bool_type}() const;
-  R operator()(Args... args) const;
-
- private:
-  template <${typ::size_type} I>
-  static auto ${fn::placeholder}();
-  template <typename C, typename M, ${typ::size_type}... I>
-  static std::function<R(Args...)> ${fn::bind_member}(C* object, M target, std::index_sequence<I...>);
-
-  std::function<R(Args...)> ${mem::storage};
-};
+template <typename Object, typename Class, typename R, typename... Args>
+  requires(std::is_base_of_v<Class, Object>)
+${typ::function_type}<R(Args...)> ${fn::make_function}(Object& object, R (Class::*target)(Args...));
 
 template <typename T>
 constexpr decltype(auto) ${fn::move}(T&& value) noexcept;
@@ -400,6 +327,9 @@ template <typename T>
 class ${cls::result_sink_type};
 
 template <typename T>
+class ${cls::native_async_type};
+
+template <typename T>
 class ${cls::result_source_type};
 
 template <typename T>
@@ -468,14 +398,15 @@ class ${cls::result_sink_type} {
   void ${fn::on_result}(${typ::result_fn_type} fn);
   void ${fn::on_error}(${typ::error_fn_type} fn);
 
+ private:
+  friend class ${cls::result_source_type}<T>;
+  friend class ${cls::native_async_type}<T>;
+  template <typename U>
+  friend ${cls::result_parts}<U> ${fn::make_result}();
+
   ${typ::bool_type} await_ready() const noexcept;
   ${typ::bool_type} await_suspend(std::coroutine_handle<> handle);
   T await_resume() const;
-
- private:
-  friend class ${cls::result_source_type}<T>;
-  template <typename U>
-  friend ${cls::result_parts}<U> ${fn::make_result}();
 
   void ${fn::relink}();
   void ${fn::set_value}(T const& value);
@@ -508,14 +439,15 @@ class ${cls::result_sink_type}<void> {
   void ${fn::on_result}(${typ::result_fn_type} fn);
   void ${fn::on_error}(${typ::error_fn_type} fn);
 
+ private:
+  friend class ${cls::result_source_type}<void>;
+  friend class ${cls::native_async_type}<void>;
+  template <typename U>
+  friend ${cls::result_parts}<U> ${fn::make_result}();
+
   ${typ::bool_type} await_ready() const noexcept;
   ${typ::bool_type} await_suspend(std::coroutine_handle<> handle);
   void await_resume() const;
-
- private:
-  friend class ${cls::result_source_type}<void>;
-  template <typename U>
-  friend ${cls::result_parts}<U> ${fn::make_result}();
 
   void ${fn::relink}();
   void ${fn::set_value}();
@@ -541,20 +473,59 @@ struct ${cls::result_parts} {
 template <typename T>
 ${cls::result_parts}<T> ${fn::make_result}();
 
+template <typename T>
+class ${cls::native_async_type} {
+ public:
+  explicit ${cls::native_async_type}(${cls::result_sink_type}<T> sink);
+  ${cls::native_async_type}(${cls::native_async_type}&&) noexcept = default;
+  ${cls::native_async_type}& operator=(${cls::native_async_type}&&) noexcept = default;
+  ${cls::native_async_type}(${cls::native_async_type} const&) = delete;
+  ${cls::native_async_type}& operator=(${cls::native_async_type} const&) = delete;
+
+  ${cls::result_sink_type}<T> ${fn::release}();
+
+  ${typ::bool_type} await_ready() const noexcept;
+  ${typ::bool_type} await_suspend(std::coroutine_handle<> handle);
+  T await_resume() const;
+
+ private:
+  ${cls::result_sink_type}<T> ${mem::sink};
+};
+
+template <>
+class ${cls::native_async_type}<void> {
+ public:
+  explicit ${cls::native_async_type}(${cls::result_sink_type}<void> sink);
+  ${cls::native_async_type}(${cls::native_async_type}&&) noexcept = default;
+  ${cls::native_async_type}& operator=(${cls::native_async_type}&&) noexcept = default;
+  ${cls::native_async_type}(${cls::native_async_type} const&) = delete;
+  ${cls::native_async_type}& operator=(${cls::native_async_type} const&) = delete;
+
+  ${cls::result_sink_type}<void> ${fn::release}();
+
+  ${typ::bool_type} await_ready() const noexcept;
+  ${typ::bool_type} await_suspend(std::coroutine_handle<> handle);
+  void await_resume() const;
+
+ private:
+  ${cls::result_sink_type}<void> ${mem::sink};
+};
+
+template <typename T>
+auto ${fn::result_to_native_async}(${cls::result_sink_type}<T> sink) {
+  return ${cls::native_async_type}<T>(${namespace}::${fn::move}(sink));
+}
+
+template <typename T>
+${cls::result_sink_type}<T> ${fn::native_async_to_result}(${cls::result_sink_type}<T> sink);
+
+template <typename T>
+${cls::result_sink_type}<T> ${fn::native_async_to_result}(${cls::native_async_type}<T> async);
+
+template <typename T, typename Awaitable>
+  requires(!std::is_same_v<std::remove_cvref_t<Awaitable>, ${cls::result_sink_type}<T>> && !std::is_same_v<std::remove_cvref_t<Awaitable>, ${cls::native_async_type}<T>>)
+${cls::result_sink_type}<T> ${fn::native_async_to_result}(Awaitable&& awaitable);
+
 }  // namespace ${namespace}
-
-namespace std {
-
-template <>
-struct hash<${namespace}::${typ::string_type}> {
-  constexpr ${namespace}::${typ::size_type} operator()(${namespace}::${typ::string_type} const& key) const noexcept;
-};
-
-template <>
-struct hash<${namespace}::${typ::bytes_type}> {
-  constexpr ${namespace}::${typ::size_type} operator()(${namespace}::${typ::bytes_type} const& key) const noexcept;
-};
-
-}  // namespace std
 
 #include "frpc_config.ipp"

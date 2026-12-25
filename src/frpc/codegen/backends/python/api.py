@@ -30,9 +30,10 @@ def _emit_handler_methods(names: Names, leaf: RpcLeaf, w: Writer) -> None:
     params = ", ".join((f"{ident(names, n)}: {py_type(names, t)}" for n, t in leaf.args))
     arglist = f", {params}" if params else ""
     if leaf.oneway or isinstance(leaf.returns, VoidType):
-        ret = "None"
+        value = "None"
     else:
-        ret = py_type(names, leaf.returns)
+        value = py_type(names, leaf.returns)
+    ret = f"{names.config_class('native_async_type')}[{value}] | {names.config_class('result_sink_type')}[{value}] | Awaitable[{value}]"
     w.line("@abstractmethod")
     w.line(f"def {names.field(leaf.name)}(self{arglist}) -> {ret}:")
     with w.indent():
@@ -45,16 +46,14 @@ def _emit_call_methods(names: Names, leaf: RpcLeaf, w: Writer, *, nested: bool, 
     arglist = f", {params}" if params else ""
     args = ", ".join((ident(names, n) for n, _ in leaf.args))
     if leaf.oneway or isinstance(leaf.returns, VoidType):
-        ret = f"{names.config_class('result_sink_type')}[None]"
+        ret = f"{names.config_class('native_async_type')}[None]"
     else:
-        ret = f"{names.config_class('result_sink_type')}[{py_type(names, leaf.returns)}]"
+        ret = f"{names.config_class('native_async_type')}[{py_type(names, leaf.returns)}]"
     send = internal_send(names, leaf, name_prefix)
+    target = f"self._root.{send}" if nested else f"self.{send}"
     w.line(f"def {names.field(leaf.name)}(self{arglist}) -> {ret}:")
     with w.indent():
-        if nested:
-            w.line(f"return self._root.{send}({args})")
-        else:
-            w.line(f"return self.{send}({args})")
+        w.line(f"return {names.config_fn('result_to_native_async')}({target}({args}))")
     w.line()
 
 
@@ -73,6 +72,9 @@ def _emit_class(names: Names, node: NamespaceNode, class_name: str, kind: str, p
                 w.line("def __init__(self) -> None:")
                 with w.indent():
                     w.line("self._connector: Connector | None = None")
+                    w.line("self._pending_sinks: list[object] = []")
+                    w.line("self._queued_replies: list[Callable[[], bool]] = []")
+                    w.line("self._flushing = False")
             else:
                 w.line("def __init__(self) -> None:")
                 with w.indent():
@@ -120,6 +122,31 @@ def _emit_class(names: Names, node: NamespaceNode, class_name: str, kind: str, p
         if not wrote:
             w.line("pass")
             w.line()
+    if kind == "handler":
+        _emit_handler_mixin(names, node, class_name, w)
+
+
+def _emit_handler_mixin(names: Names, node: NamespaceNode, class_name: str, w: Writer) -> None:
+    mixin = f"{class_name}Native"
+    w.line(f"class {mixin}({class_name}):")
+    with w.indent():
+        w.line("def __init_subclass__(cls, **kwargs: object) -> None:")
+        with w.indent():
+            w.line("super().__init_subclass__(**kwargs)")
+            if node.leaves:
+                w.line(f"for name in {tuple(names.field(leaf.name) for leaf in node.leaves)!r}:")
+                with w.indent():
+                    w.line("fn = cls.__dict__.get(name)")
+                    w.line("if fn is None:")
+                    with w.indent():
+                        w.line("continue")
+                    w.line("def wrapped(self: object, *args: object, _fn: Callable[..., object] = fn) -> object:")
+                    with w.indent():
+                        w.line(f"return {names.config_fn('native_async_to_result')}(_fn(self, *args))")
+                    w.line("setattr(cls, name, wrapped)")
+            else:
+                w.line("return")
+    w.line()
 
 
 def _emit_tree_classes(names: Names, node: NamespaceNode, class_name: str, kind: str, parent_name: str | None, w: Writer, root_name: str | None = None, name_prefix: str = "frpc", runtime: str | None = None) -> None:
@@ -138,8 +165,10 @@ def emit_outbound_api(ir: Ir, target: Path, *, classname: str, codec_import: str
         f"{names.config_class('error_type')}",
         *[names.config_type(name) for name in containers],
         f"{names.config_class('message_buffer_type')}",
+        f"{names.config_class('native_async_type')}",
         f"{names.config_class('result_parts')}",
         f"{names.config_class('result_sink_type')}",
+        f"{names.config_fn('result_to_native_async')}",
         f"{names.config_fn('make_error_api_not_bound')}",
         f"{names.config_fn('make_error_buffer_busy')}",
         f"{names.config_fn('make_error_invalid_call_id')}",
@@ -169,6 +198,9 @@ def emit_inbound_api(ir: Ir, target: Path, *, classname: str, codec_import: str,
         f"{names.config_class('error_type')}",
         *[names.config_type(name) for name in containers],
         f"{names.config_class('message_buffer_type')}",
+        f"{names.config_class('native_async_type')}",
+        f"{names.config_class('result_sink_type')}",
+        f"{names.config_fn('native_async_to_result')}",
         f"{names.config_fn('make_error_api_not_bound')}",
         f"{names.config_fn('make_error_buffer_busy')}",
         f"{names.config_fn('make_error_invalid_call_id')}",
@@ -178,6 +210,7 @@ def emit_inbound_api(ir: Ir, target: Path, *, classname: str, codec_import: str,
     w.line("# DO NOT EDIT - frpc generated file")
     w.line()
     w.line("from abc import ABC, abstractmethod")
+    w.line("from collections.abc import Awaitable, Callable")
     w.line()
     w.line(f"from {config_import} import {', '.join(config_names)}")
     w.line(f"from {connector_import} import Connector")

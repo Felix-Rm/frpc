@@ -9,7 +9,7 @@ from frpc.codegen.backends.typescript.types import collect_ts_names, ts_type
 from frpc.codegen.names import Names
 from frpc.config import CodeStyle, IdentStyle
 from frpc.ir.model import RpcLeaf
-from frpc.ir.typespec import ListType, MapType, NamedType, PrimitiveType, VoidType
+from frpc.ir.typespec import ListType, MapType, NamedType, PrimitiveType, SetType, VoidType
 
 from tests.conftest import CPP_STYLE, PYTHON_STYLE, SCRIPT_STYLE
 
@@ -35,6 +35,7 @@ def test_cpp_config_helpers_and_types():
     nested = MapType(PrimitiveType("string"), ListType(NamedType("enum_type")))
     assert qualified_cpp_type(nested, "frpc::config", "frpc::types", CPP_STYLE) == "::frpc::config::map_type<::frpc::types::builtin_string, ::frpc::config::list_type<::frpc::types::enum_type>>"
     assert qualified_cpp_type(VoidType(), "frpc::config", "frpc::types", CPP_STYLE) == "void"
+    assert qualified_cpp_type(SetType(PrimitiveType("string")), "frpc::config", "frpc::types", CPP_STYLE) == "::frpc::config::set_type<::frpc::types::builtin_string>"
 
 
 def test_python_idents_and_types():
@@ -45,6 +46,7 @@ def test_python_idents_and_types():
     assert py_internal_send(names, leaf, "frpc") == "_frpc_internal_send_user_defined_echo_u16"
     assert py_dispatch(names, leaf) == "self.user_defined.echo_u16"
     assert py_type(names, ListType(PrimitiveType("u16"))) == "ListType[BuiltinU16]"
+    assert py_type(names, SetType(PrimitiveType("string"))) == "SetType[BuiltinString]"
     builtins: set[str] = set()
     containers: set[str] = set()
     named: set[str] = set()
@@ -60,6 +62,7 @@ def test_typescript_idents_and_types():
     assert ts_internal_send(names, leaf, "frpc") == "_frpcInternalSendUserDefinedEchoU16"
     assert ts_dispatch(names, leaf) == "this.userDefined.echoU16"
     assert ts_type(names, ListType(PrimitiveType("u16"))) == "ListType<BuiltinU16>"
+    assert ts_type(names, SetType(PrimitiveType("string"))) == "SetType<BuiltinString>"
     builtins: set[str] = set()
     containers: set[str] = set()
     named: set[str] = set()

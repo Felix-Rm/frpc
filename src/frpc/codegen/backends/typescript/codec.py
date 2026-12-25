@@ -17,13 +17,14 @@ from frpc.ir.codec_plan import (
     ListCodec,
     MapCodec,
     PrimCodec,
+    SetCodec,
     SizeCodec,
     StructCodec,
     build_codec_plan,
 )
 from frpc.ir.hashutil import format_enum_tag
 from frpc.ir.model import AlternativeDef, Ir
-from frpc.ir.typespec import ListType, MapType, TypeExpr
+from frpc.ir.typespec import ListType, MapType, SetType, TypeExpr
 
 
 @dataclass(slots=True)
@@ -80,7 +81,20 @@ class CodecPrinter:
         return f"static {self.check_dec(name)}(inp: {self.buffer_view()}): {self.names.config_class('error_type')}"
 
     def dec_sig(self, name: str, ret: str, inp: str = "inp") -> str:
-        return f"static {self.dec(name)}({inp}: {self.buffer_view()}): {ret}"
+        return f"static {self.dec(name)}({inp}: {self.buffer_view()}): [{ret}, {self.names.config_class('error_type')}]"
+
+    def ok(self) -> str:
+        return f"{self.names.config_fn('make_error_ok')}()"
+
+    def take_decoded(self, call: str, dest: str, fail: str) -> None:
+        self.w.line(f"const {dest}Decoded = {call};")
+        self.w.line(f"if ({dest}Decoded[1] !== {self.ok()}) return [{fail}, {dest}Decoded[1]];")
+        self.w.line(f"const {dest} = {dest}Decoded[0];")
+
+    def take_decoded_check(self, call: str, dest: str) -> None:
+        self.w.line(f"const {dest}Decoded = {call};")
+        self.w.line(f"if ({dest}Decoded[1] !== {self.ok()}) return {dest}Decoded[1];")
+        self.w.line(f"const {dest} = {dest}Decoded[0];")
 
     def emit_unit(self, unit: CodecUnit) -> None:
         match unit:
@@ -98,6 +112,8 @@ class CodecPrinter:
                 self.emit_list(list_ty)
             case MapCodec(expr=map_ty):
                 self.emit_map(map_ty)
+            case SetCodec(expr=set_ty):
+                self.emit_set(set_ty)
             case StructCodec() as codec:
                 self.emit_struct(codec)
             case EnumCodec() as codec:
@@ -123,7 +139,7 @@ class CodecPrinter:
         def dec_bool() -> None:
             self.w.line("const value = inp.get(0) !== 0;")
             self.w.line("inp.advance(1);")
-            self.w.line("return value;")
+            self.w.line(f"return [value, {self.ok()}];")
 
         self.add(self.check_enc_sig("bool", "_value: boolean"), check_enc_bool)
         self.add(self.enc_sig("bool", "boolean"), enc_bool)
@@ -166,9 +182,9 @@ class CodecPrinter:
                     self.w.line(f"raw |= BigInt(inp.get({i})) << {8 * i}n;")
                 self.w.line(f"inp.advance({nbytes});")
                 if codec.signed:
-                    self.w.line(f"return BigInt.asIntN({codec.width}, raw);")
+                    self.w.line(f"return [BigInt.asIntN({codec.width}, raw), {self.ok()}];")
                 else:
-                    self.w.line("return raw;")
+                    self.w.line(f"return [raw, {self.ok()}];")
             else:
                 self.w.line("let raw = 0;")
                 for i in range(nbytes):
@@ -177,9 +193,9 @@ class CodecPrinter:
                 if codec.signed:
                     self.w.line(f"if (raw >= 0x{1 << (codec.width - 1):x}) raw -= 0x{1 << codec.width:x};")
                 if not codec.signed and codec.width == 32:
-                    self.w.line("return raw >>> 0;")
+                    self.w.line(f"return [raw >>> 0, {self.ok()}];")
                 else:
-                    self.w.line("return raw;")
+                    self.w.line(f"return [raw, {self.ok()}];")
 
         self.add(self.check_enc_sig(codec.name, f"_value: {ty}"), check_enc_int)
         self.add(self.enc_sig(codec.name, ty), enc_int)
@@ -205,10 +221,10 @@ class CodecPrinter:
             self.w.line(f"return {self.classname}.{self.check_dec(f'u{codec.bits}')}(inp);")
 
         def dec_float() -> None:
-            self.w.line(f"const raw = {self.classname}.{self.dec(f'u{codec.bits}')}(inp);")
+            self.take_decoded(f"{self.classname}.{self.dec(f'u{codec.bits}')}(inp)", "raw", "0")
             self.w.line(f"const raw_buf = new ArrayBuffer({codec.bits // 8});")
             self.w.line(f"new DataView(raw_buf).set{getter}(0, raw, true);")
-            self.w.line(f"return new DataView(raw_buf).getFloat{codec.bits}(0, true);")
+            self.w.line(f"return [new DataView(raw_buf).getFloat{codec.bits}(0, true), {self.ok()}];")
 
         self.add(self.check_enc_sig(codec.name, "value: number"), check_enc_float)
         self.add(self.enc_sig(codec.name, "number"), enc_float)
@@ -249,8 +265,8 @@ class CodecPrinter:
                 self.w.line("const byte = inp.get(0);")
                 self.w.line("inp.advance(1);")
                 self.w.line("value |= (byte & 0x7f) << shift;")
-                self.w.line("if ((byte & 0x80) === 0) return value;")
-            self.w.line("return value;")
+                self.w.line(f"if ((byte & 0x80) === 0) return [value, {self.ok()}];")
+            self.w.line(f"return [value, {self.ok()}];")
 
         self.add(self.check_enc_sig("size", "value: number"), check_enc_size)
         self.add(self.enc_sig("size", "number"), enc_size)
@@ -259,38 +275,45 @@ class CodecPrinter:
 
     def emit_bytes(self, name: str) -> None:
         value_ty = self.names.config_type(f"{name}_type")
+        size_fn = self.names.config_fn(f"{name}_size")
+        data_fn = self.names.config_fn(f"{name}_data")
 
         def check_enc_bytes() -> None:
-            self.w.line(f"const sized = {self.classname}.{self.check_enc('size')}(buf, out, value.size());")
+            self.w.line(f"const sized = {self.classname}.{self.check_enc('size')}(buf, out, {size_fn}(value));")
             self.w.line("out = sized[1];")
             self.w.line(f"if (sized[0] !== {self.names.config_fn('make_error_ok')}()) return sized;")
-            self.ensure("value.size()")
-            self.w.line("out.advance(value.size());")
+            self.ensure(f"{size_fn}(value)")
+            self.w.line(f"out.advance({size_fn}(value));")
             self.w.line(f"return [{self.names.config_fn('make_error_ok')}(), out];")
 
         def enc_bytes() -> None:
-            self.w.line(f"{self.classname}.{self.enc('size')}(out, value.size());")
-            with self.w.block("for (let i = 0; i < value.size(); ++i) {", "}"):
-                self.w.line("out.set(i, value.data()[i]);")
-            self.w.line("out.advance(value.size());")
+            self.w.line(f"const size = {size_fn}(value);")
+            self.w.line(f"const data = {data_fn}(value);")
+            self.w.line(f"{self.classname}.{self.enc('size')}(out, size);")
+            with self.w.block("for (let i = 0; i < size; ++i) {", "}"):
+                self.w.line("out.set(i, data[i]);")
+            self.w.line("out.advance(size);")
 
         def check_dec_bytes() -> None:
             self.w.line("const probe = inp.subview(0);")
             self.w.line(f"const err = {self.classname}.{self.check_dec('size')}(probe);")
             self.w.line(f"if (err !== {self.names.config_fn('make_error_ok')}()) return err;")
-            self.w.line(f"const size = {self.classname}.{self.dec('size')}(inp);")
+            self.take_decoded_check(f"{self.classname}.{self.dec('size')}(inp)", "size")
             self.w.line(f"if (size > inp.size()) return {self.names.config_fn('make_error_incomplete')}();")
             self.w.line("inp.advance(size);")
             self.w.line(f"return {self.names.config_fn('make_error_ok')}();")
 
         def dec_bytes() -> None:
-            self.w.line(f"const size = {self.classname}.{self.dec('size')}(inp);")
-            self.w.line(f"const value = new {value_ty}();")
-            self.w.line("if (!value.resize(size)) return value;")
+            fail = '""' if name == "string" else "new Uint8Array()"
+            self.take_decoded(f"{self.classname}.{self.dec('size')}(inp)", "size", fail)
+            self.w.line("const payload = new Uint8Array(size);")
             with self.w.block("for (let i = 0; i < size; ++i) {", "}"):
-                self.w.line("value.data()[i] = inp.get(i);")
+                self.w.line("payload[i] = inp.get(i);")
             self.w.line("inp.advance(size);")
-            self.w.line("return value;")
+            if name == "string":
+                self.w.line(f"return [new TextDecoder().decode(payload), {self.ok()}];")
+            else:
+                self.w.line(f"return [payload, {self.ok()}];")
 
         self.add(self.check_enc_sig(name, f"value: {value_ty}"), check_enc_bytes)
         self.add(self.enc_sig(name, value_ty), enc_bytes)
@@ -303,38 +326,45 @@ class CodecPrinter:
         ty = ts_type(self.names, list_ty)
 
         def check_enc_list() -> None:
-            self.w.line(f"let checked = {self.classname}.{self.check_enc('size')}(buf, out, value.size());")
+            self.w.line(f"let checked = {self.classname}.{self.check_enc('size')}(buf, out, {self.names.config_fn('list_size')}(value));")
             self.w.line("out = checked[1];")
             self.w.line(f"if (checked[0] !== {self.names.config_fn('make_error_ok')}()) return checked;")
-            with self.w.block("for (const item of value) {", "}"):
-                self.w.line(f"checked = {self.qcheck_enc(elem, 'out', 'item')};")
+            self.w.line(f"let it = {self.names.config_fn('list_begin')}(value);")
+            self.w.line(f"const end = {self.names.config_fn('list_end')}(value);")
+            with self.w.block(f"while ({self.names.config_fn('list_iterator_ne')}(it, end)) {{", "}"):
+                self.w.line(f"checked = {self.qcheck_enc(elem, 'out', self.names.config_fn('list_iterator_value') + '(it)')};")
                 self.w.line("out = checked[1];")
                 self.w.line(f"if (checked[0] !== {self.names.config_fn('make_error_ok')}()) return checked;")
+                self.w.line(f"it = {self.names.config_fn('list_iterator_next')}(it);")
             self.w.line(f"return [{self.names.config_fn('make_error_ok')}(), out];")
 
         def enc_list() -> None:
-            self.w.line(f"{self.classname}.{self.enc('size')}(out, value.size());")
-            with self.w.block("for (const item of value) {", "}"):
-                self.w.line(f"{self.qenc(elem, 'out', 'item')};")
+            self.w.line(f"{self.classname}.{self.enc('size')}(out, {self.names.config_fn('list_size')}(value));")
+            self.w.line(f"let it = {self.names.config_fn('list_begin')}(value);")
+            self.w.line(f"const end = {self.names.config_fn('list_end')}(value);")
+            with self.w.block(f"while ({self.names.config_fn('list_iterator_ne')}(it, end)) {{", "}"):
+                self.w.line(f"{self.qenc(elem, 'out', self.names.config_fn('list_iterator_value') + '(it)')};")
+                self.w.line(f"it = {self.names.config_fn('list_iterator_next')}(it);")
 
         def check_dec_list() -> None:
             self.w.line("const probe = inp.subview(0);")
             self.w.line(f"let err = {self.classname}.{self.check_dec('size')}(probe);")
             self.w.line(f"if (err !== {self.names.config_fn('make_error_ok')}()) return err;")
-            self.w.line(f"const size = {self.classname}.{self.dec('size')}(inp);")
+            self.take_decoded_check(f"{self.classname}.{self.dec('size')}(inp)", "size")
             with self.w.block("for (let i = 0; i < size; ++i) {", "}"):
                 self.w.line(f"err = {self.qcheck_dec(elem, 'inp')};")
                 self.w.line(f"if (err !== {self.names.config_fn('make_error_ok')}()) return err;")
             self.w.line(f"return {self.names.config_fn('make_error_ok')}();")
 
         def dec_list() -> None:
-            self.w.line(f"const size = {self.classname}.{self.dec('size')}(inp);")
-            self.w.line(f"const value: {ty} = new {self.names.config_type('list_type')}();")
-            self.w.line("value.clear();")
-            self.w.line("if (!value.reserve(size)) return value;")
+            self.take_decoded(f"{self.classname}.{self.dec('size')}(inp)", "size", "[]")
+            self.w.line(f"const value: {ty} = [];")
+            self.w.line(f"{self.names.config_fn('list_clear')}(value);")
+            self.w.line(f"if (!{self.names.config_fn('list_reserve')}(value, size)) return [value, {self.names.config_fn('make_error_msg_too_long')}()];")
             with self.w.block("for (let i = 0; i < size; ++i) {", "}"):
-                self.w.line(f"value.push_back({self.qdec(elem, 'inp')});")
-            self.w.line("return value;")
+                self.take_decoded(self.qdec(elem, "inp"), "item", "value")
+                self.w.line(f"{self.names.config_fn('list_push_back')}(value, item);")
+            self.w.line(f"return [value, {self.ok()}];")
 
         self.add(self.check_enc_sig(suffix, f"value: {ty}"), check_enc_list)
         self.add(self.enc_sig(suffix, ty), enc_list)
@@ -346,29 +376,35 @@ class CodecPrinter:
         ty = ts_type(self.names, map_ty)
 
         def check_enc_map() -> None:
-            self.w.line(f"let checked = {self.classname}.{self.check_enc('size')}(buf, out, value.size());")
+            self.w.line(f"let checked = {self.classname}.{self.check_enc('size')}(buf, out, {self.names.config_fn('map_size')}(value));")
             self.w.line("out = checked[1];")
             self.w.line(f"if (checked[0] !== {self.names.config_fn('make_error_ok')}()) return checked;")
-            with self.w.block("for (const entry of value) {", "}"):
-                self.w.line(f"checked = {self.qcheck_enc(map_ty.key, 'out', 'entry.key()')};")
+            self.w.line(f"let it = {self.names.config_fn('map_begin')}(value);")
+            self.w.line(f"const end = {self.names.config_fn('map_end')}(value);")
+            with self.w.block(f"while ({self.names.config_fn('map_iterator_ne')}(it, end)) {{", "}"):
+                self.w.line(f"checked = {self.qcheck_enc(map_ty.key, 'out', self.names.config_fn('map_iterator_key') + '(it)')};")
                 self.w.line("out = checked[1];")
                 self.w.line(f"if (checked[0] !== {self.names.config_fn('make_error_ok')}()) return checked;")
-                self.w.line(f"checked = {self.qcheck_enc(map_ty.value, 'out', 'entry.value()')};")
+                self.w.line(f"checked = {self.qcheck_enc(map_ty.value, 'out', self.names.config_fn('map_iterator_value') + '(it)')};")
                 self.w.line("out = checked[1];")
                 self.w.line(f"if (checked[0] !== {self.names.config_fn('make_error_ok')}()) return checked;")
+                self.w.line(f"it = {self.names.config_fn('map_iterator_next')}(it);")
             self.w.line(f"return [{self.names.config_fn('make_error_ok')}(), out];")
 
         def enc_map() -> None:
-            self.w.line(f"{self.classname}.{self.enc('size')}(out, value.size());")
-            with self.w.block("for (const entry of value) {", "}"):
-                self.w.line(f"{self.qenc(map_ty.key, 'out', 'entry.key()')};")
-                self.w.line(f"{self.qenc(map_ty.value, 'out', 'entry.value()')};")
+            self.w.line(f"{self.classname}.{self.enc('size')}(out, {self.names.config_fn('map_size')}(value));")
+            self.w.line(f"let it = {self.names.config_fn('map_begin')}(value);")
+            self.w.line(f"const end = {self.names.config_fn('map_end')}(value);")
+            with self.w.block(f"while ({self.names.config_fn('map_iterator_ne')}(it, end)) {{", "}"):
+                self.w.line(f"{self.qenc(map_ty.key, 'out', self.names.config_fn('map_iterator_key') + '(it)')};")
+                self.w.line(f"{self.qenc(map_ty.value, 'out', self.names.config_fn('map_iterator_value') + '(it)')};")
+                self.w.line(f"it = {self.names.config_fn('map_iterator_next')}(it);")
 
         def check_dec_map() -> None:
             self.w.line("const probe = inp.subview(0);")
             self.w.line(f"let err = {self.classname}.{self.check_dec('size')}(probe);")
             self.w.line(f"if (err !== {self.names.config_fn('make_error_ok')}()) return err;")
-            self.w.line(f"const size = {self.classname}.{self.dec('size')}(inp);")
+            self.take_decoded_check(f"{self.classname}.{self.dec('size')}(inp)", "size")
             with self.w.block("for (let i = 0; i < size; ++i) {", "}"):
                 self.w.line(f"err = {self.qcheck_dec(map_ty.key, 'inp')};")
                 self.w.line(f"if (err !== {self.names.config_fn('make_error_ok')}()) return err;")
@@ -377,19 +413,70 @@ class CodecPrinter:
             self.w.line(f"return {self.names.config_fn('make_error_ok')}();")
 
         def dec_map() -> None:
-            self.w.line(f"const size = {self.classname}.{self.dec('size')}(inp);")
-            self.w.line(f"const value: {ty} = new {self.names.config_type('map_type')}();")
-            self.w.line("value.clear();")
+            self.take_decoded(f"{self.classname}.{self.dec('size')}(inp)", "size", "new Map()")
+            self.w.line(f"const value: {ty} = new Map();")
+            self.w.line(f"{self.names.config_fn('map_clear')}(value);")
             with self.w.block("for (let i = 0; i < size; ++i) {", "}"):
-                self.w.line(f"const key = {self.qdec(map_ty.key, 'inp')};")
-                self.w.line(f"const val = {self.qdec(map_ty.value, 'inp')};")
-                self.w.line("value.insert(key, val);")
-            self.w.line("return value;")
+                self.take_decoded(self.qdec(map_ty.key, "inp"), "key", "value")
+                self.take_decoded(self.qdec(map_ty.value, "inp"), "val", "value")
+                self.w.line(f"{self.names.config_fn('map_insert')}(value, key, val);")
+            self.w.line(f"return [value, {self.ok()}];")
 
         self.add(self.check_enc_sig(suffix, f"value: {ty}"), check_enc_map)
         self.add(self.enc_sig(suffix, ty), enc_map)
         self.add(self.check_dec_sig(suffix), check_dec_map)
         self.add(self.dec_sig(suffix, ty), dec_map)
+
+    def emit_set(self, set_ty: SetType) -> None:
+        suffix = type_suffix(set_ty, self.prefix)
+        elem = set_ty.element
+        ty = ts_type(self.names, set_ty)
+
+        def check_enc_set() -> None:
+            self.w.line(f"let checked = {self.classname}.{self.check_enc('size')}(buf, out, {self.names.config_fn('set_size')}(value));")
+            self.w.line("out = checked[1];")
+            self.w.line(f"if (checked[0] !== {self.names.config_fn('make_error_ok')}()) return checked;")
+            self.w.line(f"let it = {self.names.config_fn('set_begin')}(value);")
+            self.w.line(f"const end = {self.names.config_fn('set_end')}(value);")
+            with self.w.block(f"while ({self.names.config_fn('set_iterator_ne')}(it, end)) {{", "}"):
+                self.w.line(f"checked = {self.qcheck_enc(elem, 'out', self.names.config_fn('set_iterator_value') + '(it)')};")
+                self.w.line("out = checked[1];")
+                self.w.line(f"if (checked[0] !== {self.names.config_fn('make_error_ok')}()) return checked;")
+                self.w.line(f"it = {self.names.config_fn('set_iterator_next')}(it);")
+            self.w.line(f"return [{self.names.config_fn('make_error_ok')}(), out];")
+
+        def enc_set() -> None:
+            self.w.line(f"{self.classname}.{self.enc('size')}(out, {self.names.config_fn('set_size')}(value));")
+            self.w.line(f"let it = {self.names.config_fn('set_begin')}(value);")
+            self.w.line(f"const end = {self.names.config_fn('set_end')}(value);")
+            with self.w.block(f"while ({self.names.config_fn('set_iterator_ne')}(it, end)) {{", "}"):
+                self.w.line(f"{self.qenc(elem, 'out', self.names.config_fn('set_iterator_value') + '(it)')};")
+                self.w.line(f"it = {self.names.config_fn('set_iterator_next')}(it);")
+
+        def check_dec_set() -> None:
+            self.w.line("const probe = inp.subview(0);")
+            self.w.line(f"let err = {self.classname}.{self.check_dec('size')}(probe);")
+            self.w.line(f"if (err !== {self.names.config_fn('make_error_ok')}()) return err;")
+            self.take_decoded_check(f"{self.classname}.{self.dec('size')}(inp)", "size")
+            with self.w.block("for (let i = 0; i < size; ++i) {", "}"):
+                self.w.line(f"err = {self.qcheck_dec(elem, 'inp')};")
+                self.w.line(f"if (err !== {self.names.config_fn('make_error_ok')}()) return err;")
+            self.w.line(f"return {self.names.config_fn('make_error_ok')}();")
+
+        def dec_set() -> None:
+            self.take_decoded(f"{self.classname}.{self.dec('size')}(inp)", "size", "new Set()")
+            self.w.line(f"const value: {ty} = new Set();")
+            self.w.line(f"{self.names.config_fn('set_clear')}(value);")
+            self.w.line(f"if (!{self.names.config_fn('set_reserve')}(value, size)) return [value, {self.names.config_fn('make_error_msg_too_long')}()];")
+            with self.w.block("for (let i = 0; i < size; ++i) {", "}"):
+                self.take_decoded(self.qdec(elem, "inp"), "item", "value")
+                self.w.line(f"{self.names.config_fn('set_insert')}(value, item);")
+            self.w.line(f"return [value, {self.ok()}];")
+
+        self.add(self.check_enc_sig(suffix, f"value: {ty}"), check_enc_set)
+        self.add(self.enc_sig(suffix, ty), enc_set)
+        self.add(self.check_dec_sig(suffix), check_dec_set)
+        self.add(self.dec_sig(suffix, ty), dec_set)
 
     def emit_struct(self, codec: StructCodec) -> None:
         cls = self.names.named_type(codec.name)
@@ -422,10 +509,12 @@ class CodecPrinter:
 
         def dec_struct() -> None:
             if not fields:
-                self.w.line(f"return new {cls}();")
+                self.w.line(f"return [new {cls}(), {self.ok()}];")
                 return
-            args = ", ".join(self.qdec(ftype, "inp") for _, ftype in fields)
-            self.w.line(f"return new {cls}({args});")
+            for fname, ftype in fields:
+                self.take_decoded(self.qdec(ftype, "inp"), self.names.field(fname), f"undefined as unknown as {cls}")
+            args = ", ".join(self.names.field(fname) for fname, _ in fields)
+            self.w.line(f"return [new {cls}({args}), {self.ok()}];")
 
         self.add(self.check_enc_sig(codec.name, f"value: {cls}"), check_enc_struct)
         self.add(self.enc_sig(codec.name, cls), enc_struct)
@@ -453,7 +542,7 @@ class CodecPrinter:
             self.w.line("const probe = inp.subview(0);")
             self.w.line(f"const err = {self.classname}.{self.check_dec(f'u{width}')}(probe);")
             self.w.line(f"if (err !== {self.names.config_fn('make_error_ok')}()) return err;")
-            self.w.line(f"const raw = {self.classname}.{self.dec(f'u{width}')}(inp);")
+            self.take_decoded_check(f"{self.classname}.{self.dec(f'u{width}')}(inp)", "raw")
             with self.w.block("switch (raw) {", "}"):
                 for tag in codec.tags:
                     self.w.line(f"case {format_enum_tag(tag, width)}:")
@@ -465,15 +554,15 @@ class CodecPrinter:
             self.w.line(f"return {self.names.config_fn('make_error_ok')}();")
 
         def dec_enum() -> None:
-            self.w.line(f"const raw = {self.classname}.{self.dec(f'u{width}')}(inp);")
+            self.take_decoded(f"{self.classname}.{self.dec(f'u{width}')}(inp)", "raw", f"{cls}.{self.names.enum_variant(codec.variants[0])}")
             with self.w.block("switch (raw) {", "}"):
                 for variant, tag in zip(codec.variants, codec.tags, strict=True):
                     self.w.line(f"case {format_enum_tag(tag, width)}:")
                     with self.w.indent():
-                        self.w.line(f"return {cls}.{self.names.enum_variant(variant)};")
+                        self.w.line(f"return [{cls}.{self.names.enum_variant(variant)}, {self.ok()}];")
                 self.w.line("default:")
                 with self.w.indent():
-                    self.w.line(f"return {cls}.{self.names.enum_variant(codec.variants[0])};")
+                    self.w.line(f"return [{cls}.{self.names.enum_variant(codec.variants[0])}, {self.ok()}];")
 
         self.add(self.check_enc_sig(codec.name, f"value: {cls}"), check_enc_enum)
         self.add(self.enc_sig(codec.name, cls), enc_enum)
@@ -487,30 +576,30 @@ class CodecPrinter:
         tags = codec.tags
 
         def check_enc_alt() -> None:
-            with self.w.block("switch (value.index()) {", "}"):
+            with self.w.block(f"switch ({self.names.config_fn('alternative_index')}(value)) {{", "}"):
                 for idx, ((_vname, vtype), tag) in enumerate(zip(variants, tags, strict=True)):
                     with self.w.block(f"case {idx}: {{", "}"):
                         self.w.line(f"const checked = {self.classname}.{self.check_enc(f'u{width}')}(buf, out, {format_enum_tag(tag, width)});")
                         self.w.line("out = checked[1];")
                         self.w.line(f"if (checked[0] !== {self.names.config_fn('make_error_ok')}()) return checked;")
-                        self.w.line(f"return {self.qcheck_enc(vtype, 'out', f'value.value({idx}) as {ts_type(self.names, vtype)}')};")
+                        self.w.line(f"return {self.qcheck_enc(vtype, 'out', f'{self.names.config_fn('alternative_value')}(value, {idx}) as {ts_type(self.names, vtype)}')};")
                 self.w.line("default:")
                 with self.w.indent():
                     self.w.line(f"return [{self.names.config_fn('make_error_invalid_variant')}(), out];")
 
         def enc_alt() -> None:
-            with self.w.block("switch (value.index()) {", "}"):
+            with self.w.block(f"switch ({self.names.config_fn('alternative_index')}(value)) {{", "}"):
                 for idx, ((_vname, vtype), tag) in enumerate(zip(variants, tags, strict=True)):
                     with self.w.block(f"case {idx}: {{", "}"):
                         self.w.line(f"{self.classname}.{self.enc(f'u{width}')}(out, {format_enum_tag(tag, width)});")
-                        self.w.line(f"{self.qenc(vtype, 'out', f'value.value({idx}) as {ts_type(self.names, vtype)}')};")
+                        self.w.line(f"{self.qenc(vtype, 'out', f'{self.names.config_fn('alternative_value')}(value, {idx}) as {ts_type(self.names, vtype)}')};")
                         self.w.line("return;")
 
         def check_dec_alt() -> None:
             self.w.line("const probe = inp.subview(0);")
             self.w.line(f"let err = {self.classname}.{self.check_dec(f'u{width}')}(probe);")
             self.w.line(f"if (err !== {self.names.config_fn('make_error_ok')}()) return err;")
-            self.w.line(f"const tag = {self.classname}.{self.dec(f'u{width}')}(inp);")
+            self.take_decoded_check(f"{self.classname}.{self.dec(f'u{width}')}(inp)", "tag")
             with self.w.block("switch (tag) {", "}"):
                 for (_vname, vtype), tag in zip(variants, tags, strict=True):
                     self.w.line(f"case {format_enum_tag(tag, width)}:")
@@ -521,15 +610,16 @@ class CodecPrinter:
                     self.w.line(f"return {self.names.config_fn('make_error_invalid_variant')}();")
 
         def dec_alt() -> None:
-            self.w.line(f"const tag = {self.classname}.{self.dec(f'u{width}')}(inp);")
+            fail = f"{self.names.config_fn('make_alternative')}(0, undefined)"
+            self.take_decoded(f"{self.classname}.{self.dec(f'u{width}')}(inp)", "tag", fail)
             with self.w.block("switch (tag) {", "}"):
                 for idx, ((_vname, vtype), tag) in enumerate(zip(variants, tags, strict=True)):
-                    self.w.line(f"case {format_enum_tag(tag, width)}:")
-                    with self.w.indent():
-                        self.w.line(f"return new {self.names.config_type('alternative_type')}({idx}, {self.qdec(vtype, 'inp')});")
-                self.w.line("default:")
-                with self.w.indent():
-                    self.w.line(f"return new {self.names.config_type('alternative_type')}(0, {self.qdec(variants[0][1], 'inp')});")
+                    with self.w.block(f"case {format_enum_tag(tag, width)}: {{", "}"):
+                        self.take_decoded(self.qdec(vtype, "inp"), "alt", fail)
+                        self.w.line(f"return [{self.names.config_fn('make_alternative')}({idx}, alt), {self.ok()}];")
+                with self.w.block("default: {", "}"):
+                    self.take_decoded(self.qdec(variants[0][1], "inp"), "alt", fail)
+                    self.w.line(f"return [{self.names.config_fn('make_alternative')}(0, alt), {self.ok()}];")
 
         self.add(self.check_enc_sig(codec.name, f"value: {cls}"), check_enc_alt)
         self.add(self.enc_sig(codec.name, cls), enc_alt)
@@ -537,18 +627,65 @@ class CodecPrinter:
         self.add(self.dec_sig(codec.name, cls), dec_alt)
 
 
-def _codec_config_imports(names: Names, ir: Ir, usage_primitives: set[str], usage_lists: set[ListType], usage_maps: set[MapType], usage_named: set[str]) -> list[str]:
+def _codec_config_imports(names: Names, ir: Ir, usage_primitives: set[str], usage_lists: set[ListType], usage_maps: set[MapType], usage_sets: set[SetType], usage_named: set[str]) -> list[str]:
     config_names = [f"{names.config_class('error_type')}", f"{names.config_class('message_buffer_type')}"]
     if "string" in usage_primitives:
         config_names.append(f"{names.config_type('string_type')}")
+        config_names.extend(names.config_fn(name) for name in ("string_data", "string_size"))
     if "bytes" in usage_primitives:
         config_names.append(f"{names.config_type('bytes_type')}")
+        config_names.extend(names.config_fn(name) for name in ("bytes_data", "bytes_size"))
     if usage_lists:
         config_names.append(f"{names.config_type('list_type')}")
+        config_names.extend(
+            names.config_fn(name)
+            for name in (
+                "list_begin",
+                "list_clear",
+                "list_end",
+                "list_iterator_ne",
+                "list_iterator_next",
+                "list_iterator_value",
+                "list_push_back",
+                "list_reserve",
+                "list_size",
+            )
+        )
     if usage_maps:
         config_names.append(f"{names.config_type('map_type')}")
+        config_names.extend(
+            names.config_fn(name)
+            for name in (
+                "map_begin",
+                "map_clear",
+                "map_end",
+                "map_insert",
+                "map_iterator_key",
+                "map_iterator_ne",
+                "map_iterator_next",
+                "map_iterator_value",
+                "map_size",
+            )
+        )
+    if usage_sets:
+        config_names.append(f"{names.config_type('set_type')}")
+        config_names.extend(
+            names.config_fn(name)
+            for name in (
+                "set_begin",
+                "set_clear",
+                "set_end",
+                "set_insert",
+                "set_iterator_ne",
+                "set_iterator_next",
+                "set_iterator_value",
+                "set_reserve",
+                "set_size",
+            )
+        )
     if any(isinstance(ir.schema.data_types[name], AlternativeDef) for name in usage_named):
         config_names.append(f"{names.config_type('alternative_type')}")
+        config_names.extend(names.config_fn(name) for name in ("alternative_index", "alternative_value", "make_alternative"))
     config_names.extend(
         [
             f"{names.config_fn('make_error_incomplete')}",
@@ -575,7 +712,7 @@ def emit_codec(
     w = Writer.c_family()
     w.line("// DO NOT EDIT - frpc generated file")
     w.line()
-    w.line(f"import {{ {', '.join(_codec_config_imports(names, ir, usage.primitives, usage.lists, usage.maps, usage.named))} }} from '{config_import}';")
+    w.line(f"import {{ {', '.join(_codec_config_imports(names, ir, usage.primitives, usage.lists, usage.maps, usage.sets, usage.named))} }} from '{config_import}';")
     builtins: set[str] = set()
     containers: set[str] = set()
     named: set[str] = set()
@@ -583,6 +720,8 @@ def emit_codec(
         collect_ts_names(names, list_ty, builtins, containers, named)
     for map_ty in usage.maps:
         collect_ts_names(names, map_ty, builtins, containers, named)
+    for set_ty in usage.sets:
+        collect_ts_names(names, set_ty, builtins, containers, named)
     type_names = named_type_names(names, ir) + sorted(builtins)
     if type_names:
         w.line(f"import {{ {', '.join(type_names)} }} from '{types_import}';")

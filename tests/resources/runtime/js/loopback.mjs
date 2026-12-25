@@ -1,10 +1,10 @@
-import { AlternativeType, BytesType, makeErrorApiNotBound, makeErrorBufferBusy, makeResult, MapType, MessageBufferType, StringType, ListType } from "./client_config.js";
+import { alternativeIndex, alternativeValue, makeAlternative, makeErrorApiNotBound, makeErrorBufferBusy, makeResult, MessageBufferType, resultToNativeAsync } from "./client_config.js";
 import { Codec as ClientCodec } from "./client_codec.js";
 import { EnumType, StructType as ClientStruct } from "./client_types.js";
 import { Connector as ClientConnector } from "./client_connector.js";
 import { ClientHandlers } from "./client_handlers.mjs";
 import { OutboundApi as ClientOutbound } from "./client_outbound_api.js";
-import { makeResult as make_server_result, MessageBufferType as server_message_buffer_type } from "./server_config.js";
+import { makeResult as make_server_result, MessageBufferType as server_message_buffer_type, resultToNativeAsync as server_result_to_native_async } from "./server_config.js";
 import { Codec as ServerCodec } from "./server_codec.js";
 import { Connector as ServerConnector } from "./server_connector.js";
 import { ServerHandlers } from "./server_handlers.mjs";
@@ -13,20 +13,11 @@ import { OutboundApi as ServerOutbound } from "./server_outbound_api.js";
 let fails = 0;
 
 function sameText(value, text) {
-  if (value === null || value === undefined) return false;
-  const raw = new TextEncoder().encode(text);
-  if (value.size() !== raw.length) return false;
-  const data = value.data();
-  for (let i = 0; i < raw.length; ++i) {
-    if (data[i] !== raw[i]) return false;
-  }
-  return true;
+  return value === text;
 }
 
 function listTexts(value) {
-  const out = [];
-  for (const item of value) out.push(Array.from(item.data()));
-  return out;
+  return value;
 }
 let clientConn = null;
 let serverConn = null;
@@ -69,7 +60,7 @@ function clientWrite(span) {
   clientWriteWait.pending = true;
   clientWriteWait.size = span.size();
   clientWriteWait.source = parts.source;
-  return parts.sink;
+  return resultToNativeAsync(parts.sink);
 }
 
 function serverWrite(span) {
@@ -78,7 +69,7 @@ function serverWrite(span) {
   serverWriteWait.pending = true;
   serverWriteWait.size = span.size();
   serverWriteWait.source = parts.source;
-  return parts.sink;
+  return server_result_to_native_async(parts.sink);
 }
 
 function resumeTransport() {
@@ -164,45 +155,50 @@ async function main() {
   check((await complete(clientCalls.builtins.echoU16(9))) === 9, "echoU16");
 
   check(sameText(await complete(clientCalls.builtins.getString()), "hello"), "getString");
-  check(sameText(await complete(clientCalls.builtins.echoString(new StringType("wire"))), "wire"), "echoString");
+  check(sameText(await complete(clientCalls.builtins.echoString("wire")), "wire"), "echoString");
 
   const structValue = await complete(clientCalls.userDefined.getStruct());
   check(structValue !== null && structValue !== undefined && sameText(structValue.text, "tok") && structValue.number === 99n, "getStruct");
 
-  const echoed = await complete(clientCalls.userDefined.echoStruct(new ClientStruct(new StringType("echo"), 4n)));
+  const echoed = await complete(clientCalls.userDefined.echoStruct(new ClientStruct("echo", 4n)));
   check(echoed !== null && echoed !== undefined && sameText(echoed.text, "echo") && echoed.number === 4n, "echoStruct");
 
   const alternative = await complete(clientCalls.userDefined.getAlternative());
-  check(alternative !== null && alternative !== undefined && alternative.index() === 0 && alternative.value(0) instanceof ClientStruct, "getAlternative");
+  check(alternative !== null && alternative !== undefined && alternativeIndex(alternative) === 0 && alternativeValue(alternative, 0) instanceof ClientStruct, "getAlternative");
 
-  const echoedAlt = await complete(clientCalls.userDefined.echoAlternative(new AlternativeType(1, new StringType("alt"))));
-  check(echoedAlt !== null && echoedAlt !== undefined && echoedAlt.index() === 1 && sameText(echoedAlt.value(1), "alt"), "echoAlternative");
+  const echoedAlt = await complete(clientCalls.userDefined.echoAlternative(makeAlternative(1, "alt")));
+  check(echoedAlt !== null && echoedAlt !== undefined && alternativeIndex(echoedAlt) === 1 && sameText(alternativeValue(echoedAlt, 1), "alt"), "echoAlternative");
 
   const gotList = await complete(clientCalls.userDefined.getList());
-  check(gotList !== null && gotList !== undefined && gotList.size() === 2 && JSON.stringify(listTexts(gotList)) === JSON.stringify([[97], [98]]), "getList");
+  check(gotList !== null && gotList !== undefined && gotList.length === 2 && JSON.stringify(listTexts(gotList)) === JSON.stringify(["a", "b"]), "getList");
 
-  const echoedList = await complete(clientCalls.userDefined.echoList(new ListType([new StringType("x"), new StringType("y")])));
-  check(echoedList !== null && echoedList !== undefined && echoedList.size() === 2 && JSON.stringify(listTexts(echoedList)) === JSON.stringify([[120], [121]]), "echoList");
+  const echoedList = await complete(clientCalls.userDefined.echoList(["x", "y"]));
+  check(echoedList !== null && echoedList !== undefined && echoedList.length === 2 && JSON.stringify(listTexts(echoedList)) === JSON.stringify(["x", "y"]), "echoList");
 
   const gotBytes = await complete(clientCalls.builtins.getBytes());
-  check(gotBytes !== null && gotBytes !== undefined && gotBytes.size() === 3 && gotBytes.data()[0] === 1 && gotBytes.data()[1] === 2 && gotBytes.data()[2] === 3, "getBytes");
+  check(gotBytes !== null && gotBytes !== undefined && gotBytes.length === 3 && gotBytes[0] === 1 && gotBytes[1] === 2 && gotBytes[2] === 3, "getBytes");
 
-  const echoedBytes = await complete(clientCalls.builtins.echoBytes(new BytesType(new Uint8Array([9, 8]))));
-  check(echoedBytes !== null && echoedBytes !== undefined && echoedBytes.size() === 2 && echoedBytes.data()[0] === 9 && echoedBytes.data()[1] === 8, "echoBytes");
+  const echoedBytes = await complete(clientCalls.builtins.echoBytes(new Uint8Array([9, 8])));
+  check(echoedBytes !== null && echoedBytes !== undefined && echoedBytes.length === 2 && echoedBytes[0] === 9 && echoedBytes[1] === 8, "echoBytes");
 
   check((await complete(clientCalls.userDefined.getEnum())) === EnumType.Alpha, "getEnum");
   check((await complete(clientCalls.userDefined.echoEnum(EnumType.Beta))) === EnumType.Beta, "echoEnum");
 
   const mapped = await complete(clientCalls.userDefined.getMap());
-  check(mapped !== null && mapped !== undefined && mapped.size() === 1 && sameText(mapped.begin().key(), "k") && mapped.begin().value() === 7, "getMap");
+  check(mapped !== null && mapped !== undefined && mapped.size === 1 && mapped.get("k") === 7, "getMap");
 
-  const payload = new MapType();
-  payload.insert(new StringType("m"), 4);
+  const payload = new Map([["m", 4]]);
   const echoedMap = await complete(clientCalls.userDefined.echoMap(payload));
-  check(echoedMap !== null && echoedMap !== undefined && echoedMap.size() === 1 && sameText(echoedMap.begin().key(), "m") && echoedMap.begin().value() === 4, "echoMap");
+  check(echoedMap !== null && echoedMap !== undefined && echoedMap.size === 1 && echoedMap.get("m") === 4, "echoMap");
+
+  const gotSet = await complete(clientCalls.userDefined.getSet());
+  check(gotSet !== null && gotSet !== undefined && gotSet.size === 2 && gotSet.has("a") && gotSet.has("b"), "getSet");
+
+  const echoedSet = await complete(clientCalls.userDefined.echoSet(new Set(["x", "y"])));
+  check(echoedSet !== null && echoedSet !== undefined && echoedSet.size === 2 && echoedSet.has("x") && echoedSet.has("y"), "echoSet");
 
   const structs = await complete(clientCalls.userDefined.getListStruct());
-  check(structs !== null && structs !== undefined && structs.size() === 1 && sameText(structs.begin().value().text, "t") && structs.begin().value().number === 3n, "getListStruct");
+  check(structs !== null && structs !== undefined && structs.length === 1 && sameText(structs[0].text, "t") && structs[0].number === 3n, "getListStruct");
 
   check((await complete(serverCalls.builtins.getU16())) === 7, "server getU16");
   await complete(serverCalls.builtins.empty());

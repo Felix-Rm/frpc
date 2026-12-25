@@ -47,6 +47,7 @@ USER_TYPES = (
     ("list_struct", "list[struct_type]"),
     ("map", "map[string, i32]"),
     ("map_list_enum", "map[string, list[enum_type]]"),
+    ("set", "set[string]"),
 )
 
 

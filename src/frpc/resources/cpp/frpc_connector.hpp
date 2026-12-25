@@ -11,18 +11,23 @@ enum class ${typ::state} : ${cfg::typ::u8_type} {
   ${enm::call_write},
   ${enm::reply},
   ${enm::reply_write},
+  ${enm::handling},
 };
 
 class ${classname} {
  public:
-  using ${typ::write_fn_type} = ${cfg::typ::function_type}<${cfg::cls::result_sink_type}<${cfg::typ::size_type}>(${cfg::cls::message_buffer_type::const_view_type})>;
+  using ${typ::write_result_type} = decltype(${cfg::fn::result_to_native_async}(std::declval<${cfg::cls::result_sink_type}<${cfg::typ::size_type}>>()));
+  using ${typ::write_fn_type} = ${cfg::typ::function_type}<${typ::write_result_type}(${cfg::cls::message_buffer_type::const_view_type})>;
   using ${typ::on_package_fn_type} = ${cfg::typ::function_type}<${cfg::cls::error_type}(${cfg::cls::message_buffer_type::const_view_type}&)>;
+  using ${typ::flush_fn_type} = ${cfg::typ::function_type}<void()>;
 
   template <typename Calls, typename Handlers, typename Codec>
   ${classname}(${typ::write_fn_type} write, Calls& calls, Handlers& handlers, Codec const& codec);
 
   ${cfg::cls::message_buffer_type}* ${fn::prepare_message_buffer}();
   void ${fn::release_message_buffer}();
+  void ${fn::hold_inbound}();
+  void ${fn::release_inbound}();
   ${cfg::cls::error_type} ${fn::flush_message_buffer}(${cfg::cls::message_buffer_type::view_type} remaining);
   void ${fn::flush_message_buffer}(${cfg::cls::message_buffer_type::view_type} remaining, ${cfg::cls::result_source_handle} source, ${cfg::typ::u16_type} correlation, ${cfg::typ::u32_type} timeout_ms);
   ${cfg::typ::size_type} ${fn::receive_data}(${cfg::cls::message_buffer_type::const_view_type} const& data);
@@ -53,6 +58,7 @@ class ${classname} {
   ${cfg::typ::u16_type} ${mem::correlation_state}{0x9e37};
   ${typ::on_package_fn_type} ${mem::on_outbound_package};
   ${typ::on_package_fn_type} ${mem::on_inbound_package};
+  ${typ::flush_fn_type} ${mem::flush_replies};
 };
 
 }  // namespace ${namespace}

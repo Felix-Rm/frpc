@@ -1,7 +1,7 @@
 from frpc.codegen.codestyle import format_ident
 from frpc.codegen.backends.cpp.ns import cfg_sym, qualify_name
 from frpc.config import CodeStyle
-from frpc.ir.typespec import ListType, MapType, NamedType, PrimitiveType, TypeExpr, VoidType
+from frpc.ir.typespec import ListType, MapType, NamedType, PrimitiveType, SetType, TypeExpr, VoidType
 
 
 def type_name(name: str, style: CodeStyle) -> str:
@@ -72,6 +72,8 @@ def local_cpp_type(expr: TypeExpr, config_ns: str, style: CodeStyle) -> str:
             return f"{cfg_sym('types', 'list_type', config_ns, style)}<{local_cpp_type(e, config_ns, style)}>"
         case MapType(key=k, value=v):
             return f"{cfg_sym('types', 'map_type', config_ns, style)}<{local_cpp_type(k, config_ns, style)}, {local_cpp_type(v, config_ns, style)}>"
+        case SetType(element=e):
+            return f"{cfg_sym('types', 'set_type', config_ns, style)}<{local_cpp_type(e, config_ns, style)}>"
         case _:
             return "/* unknown */"
 
@@ -88,5 +90,7 @@ def qualified_cpp_type(expr: TypeExpr, config_ns: str, types_ns: str, style: Cod
             return f"{cfg_sym('types', 'list_type', config_ns, style)}<{qualified_cpp_type(e, config_ns, types_ns, style)}>"
         case MapType(key=k, value=v):
             return f"{cfg_sym('types', 'map_type', config_ns, style)}<{qualified_cpp_type(k, config_ns, types_ns, style)}, {qualified_cpp_type(v, config_ns, types_ns, style)}>"
+        case SetType(element=e):
+            return f"{cfg_sym('types', 'set_type', config_ns, style)}<{qualified_cpp_type(e, config_ns, types_ns, style)}>"
         case _:
             return "/* unknown */"

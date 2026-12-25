@@ -14,186 +14,180 @@ export type ${typ::f32_type} = number;
 export type ${typ::f64_type} = number;
 export type ${typ::size_type} = number;
 
-function ${fn::bytes_equal}(left: Uint8Array, right: Uint8Array): boolean {
-  if (left.length !== right.length) return false;
-  for (let i = 0; i < left.length; ++i) {
-    if (left[i] !== right[i]) return false;
-  }
+export type ${typ::string_type} = string;
+export type ${typ::bytes_type} = Uint8Array;
+export type ${typ::list_type}<T> = T[];
+export type ${typ::map_type}<K, V> = Map<K, V>;
+export type ${typ::set_type}<T> = Set<T>;
+
+const ${fn::text_encoder} = new TextEncoder();
+
+export function ${fn::string_size}(self: ${typ::string_type}): number {
+  return ${fn::text_encoder}.encode(self).length;
+}
+
+export function ${fn::string_data}(self: ${typ::string_type}): Uint8Array {
+  return ${fn::text_encoder}.encode(self);
+}
+
+export function ${fn::string_reserve}(_self: ${typ::string_type}, _n: number): boolean {
   return true;
 }
 
-function ${fn::key_equal}(left: unknown, right: unknown): boolean {
-  if (left instanceof ${typ::string_type} && right instanceof ${typ::string_type}) return ${fn::bytes_equal}(left.data(), right.data());
-  if (left instanceof ${typ::bytes_type} && right instanceof ${typ::bytes_type}) return ${fn::bytes_equal}(left.data(), right.data());
-  return left === right;
+export function ${fn::string_resize}(_self: ${typ::string_type}, _n: number): boolean {
+  return false;
 }
 
-export class ${typ::string_type} {
-  private _${mem::data}: Uint8Array;
-
-  constructor(text: string | ${typ::string_type} = "") {
-    this._${mem::data} = text instanceof ${typ::string_type} ? text._${mem::data}.slice() : new TextEncoder().encode(text);
-  }
-
-  size(): number {
-    return this._${mem::data}.length;
-  }
-
-  data(): Uint8Array {
-    return this._${mem::data};
-  }
-
-  reserve(_n: number): boolean {
-    return true;
-  }
-
-  resize(n: number): boolean {
-    const next = new Uint8Array(n);
-    next.set(this._${mem::data}.subarray(0, Math.min(n, this._${mem::data}.length)));
-    this._${mem::data} = next;
-    return true;
-  }
+export function ${fn::bytes_size}(self: ${typ::bytes_type}): number {
+  return self.length;
 }
 
-export class ${typ::bytes_type} {
-  private _${mem::data}: Uint8Array;
-
-  constructor(data: Uint8Array | ${typ::bytes_type} = new Uint8Array()) {
-    this._${mem::data} = data instanceof ${typ::bytes_type} ? data._${mem::data}.slice() : data.slice();
-  }
-
-  size(): number {
-    return this._${mem::data}.length;
-  }
-
-  data(): Uint8Array {
-    return this._${mem::data};
-  }
-
-  reserve(_n: number): boolean {
-    return true;
-  }
-
-  resize(n: number): boolean {
-    const next = new Uint8Array(n);
-    next.set(this._${mem::data}.subarray(0, Math.min(n, this._${mem::data}.length)));
-    this._${mem::data} = next;
-    return true;
-  }
+export function ${fn::bytes_data}(self: ${typ::bytes_type}): Uint8Array {
+  return self;
 }
 
-export class ${typ::list_type}<T> {
-  private _${mem::items}: T[] = [];
-
-  constructor(items: T[] = []) {
-    this._${mem::items} = items.slice();
-  }
-
-  size(): number {
-    return this._${mem::items}.length;
-  }
-
-  begin(): ${typ::list_type}.${typ::iterator_type}<T> {
-    return new ${typ::list_type}.${typ::iterator_type}(this._${mem::items}, 0);
-  }
-
-  end(): ${typ::list_type}.${typ::iterator_type}<T> {
-    return new ${typ::list_type}.${typ::iterator_type}(this._${mem::items}, this._${mem::items}.length);
-  }
-
-  [Symbol.iterator](): Iterator<T> {
-    return this._${mem::items}[Symbol.iterator]();
-  }
-
-  push_back(value: T): void {
-    this._${mem::items}.push(value);
-  }
-
-  reserve(_n: number): boolean {
-    return true;
-  }
-
-  clear(): void {
-    this._${mem::items} = [];
-  }
+export function ${fn::bytes_reserve}(_self: ${typ::bytes_type}, _n: number): boolean {
+  return true;
 }
 
-export namespace ${typ::list_type} {
-  export class ${typ::iterator_type}<T> {
-    constructor(private _${mem::items}: T[], private _${mem::index}: number) {}
-
-    value(): T {
-      return this._${mem::items}[this._${mem::index}];
-    }
-
-    next(): IteratorResult<${typ::iterator_type}<T>> {
-      this._${mem::index} += 1;
-      if (this._${mem::index} >= this._${mem::items}.length) return { value: this, done: true };
-      return { value: this, done: false };
-    }
-  }
+export function ${fn::bytes_resize}(_self: ${typ::bytes_type}, _n: number): boolean {
+  return false;
 }
 
-export class ${typ::map_type}<K, V> {
-  private _${mem::entries}: { key: K; value: V }[] = [];
-
-  size(): number {
-    return this._${mem::entries}.length;
-  }
-
-  begin(): ${typ::map_type}.${typ::iterator_type}<K, V> {
-    return new ${typ::map_type}.${typ::iterator_type}(this._${mem::entries}, 0);
-  }
-
-  end(): ${typ::map_type}.${typ::iterator_type}<K, V> {
-    return new ${typ::map_type}.${typ::iterator_type}(this._${mem::entries}, this._${mem::entries}.length);
-  }
-
-  [Symbol.iterator](): Iterator<${typ::map_type}.${typ::iterator_type}<K, V>> {
-    return new ${typ::map_type}.${typ::iterator_type}(this._${mem::entries}, -1);
-  }
-
-  insert(key: K, value: V): void {
-    const index = this._${mem::entries}.findIndex((entry) => ${fn::key_equal}(entry.key, key));
-    if (index >= 0) this._${mem::entries}[index] = { key, value };
-    else this._${mem::entries}.push({ key, value });
-  }
-
-  clear(): void {
-    this._${mem::entries} = [];
-  }
+export function ${fn::list_size}<T>(self: ${typ::list_type}<T>): number {
+  return self.length;
 }
 
-export namespace ${typ::map_type} {
-  export class ${typ::iterator_type}<K, V> {
-    constructor(private _${mem::entries}: { key: K; value: V }[], private _${mem::index}: number) {}
-
-    key(): K {
-      return this._${mem::entries}[this._${mem::index}].key;
-    }
-
-    value(): V {
-      return this._${mem::entries}[this._${mem::index}].value;
-    }
-
-    next(): IteratorResult<${typ::iterator_type}<K, V>> {
-      this._${mem::index} += 1;
-      if (this._${mem::index} >= this._${mem::entries}.length) return { value: this, done: true };
-      return { value: this, done: false };
-    }
-  }
+export function ${fn::list_begin}<T>(self: ${typ::list_type}<T>): ${typ::list_cursor}<T> {
+  return new ${typ::list_cursor}(self, 0);
 }
 
-export class ${typ::alternative_type} {
-  constructor(private _${mem::active} = 0, private _${mem::held}: unknown = undefined) {}
+export function ${fn::list_end}<T>(self: ${typ::list_type}<T>): ${typ::list_cursor}<T> {
+  return new ${typ::list_cursor}(self, self.length);
+}
 
-  index(): number {
-    return this._${mem::active};
-  }
+export function ${fn::list_push_back}<T>(self: ${typ::list_type}<T>, value: T): void {
+  self.push(value);
+}
 
-  value(_i: number): unknown {
-    return this._${mem::held};
-  }
+export function ${fn::list_reserve}<T>(_self: ${typ::list_type}<T>, _n: number): boolean {
+  return true;
+}
+
+export function ${fn::list_clear}<T>(self: ${typ::list_type}<T>): void {
+  self.length = 0;
+}
+
+export class ${typ::list_cursor}<T> {
+  constructor(public items: T[], public index: number) {}
+}
+
+export function ${fn::list_iterator_value}<T>(self: ${typ::list_cursor}<T>): T {
+  return self.items[self.index];
+}
+
+export function ${fn::list_iterator_next}<T>(self: ${typ::list_cursor}<T>): ${typ::list_cursor}<T> {
+  return new ${typ::list_cursor}(self.items, self.index + 1);
+}
+
+export function ${fn::list_iterator_ne}<T>(self: ${typ::list_cursor}<T>, other: ${typ::list_cursor}<T>): boolean {
+  return self.index !== other.index;
+}
+
+export function ${fn::map_size}<K, V>(self: ${typ::map_type}<K, V>): number {
+  return self.size;
+}
+
+export function ${fn::map_begin}<K, V>(self: ${typ::map_type}<K, V>): ${typ::map_cursor}<K, V> {
+  return new ${typ::map_cursor}([...self.entries()], 0);
+}
+
+export function ${fn::map_end}<K, V>(self: ${typ::map_type}<K, V>): ${typ::map_cursor}<K, V> {
+  const items = [...self.entries()];
+  return new ${typ::map_cursor}(items, items.length);
+}
+
+export function ${fn::map_insert}<K, V>(self: ${typ::map_type}<K, V>, key: K, value: V): void {
+  self.set(key, value);
+}
+
+export function ${fn::map_clear}<K, V>(self: ${typ::map_type}<K, V>): void {
+  self.clear();
+}
+
+export class ${typ::map_cursor}<K, V> {
+  constructor(public items: [K, V][], public index: number) {}
+}
+
+export function ${fn::map_iterator_key}<K, V>(self: ${typ::map_cursor}<K, V>): K {
+  return self.items[self.index][0];
+}
+
+export function ${fn::map_iterator_value}<K, V>(self: ${typ::map_cursor}<K, V>): V {
+  return self.items[self.index][1];
+}
+
+export function ${fn::map_iterator_next}<K, V>(self: ${typ::map_cursor}<K, V>): ${typ::map_cursor}<K, V> {
+  return new ${typ::map_cursor}(self.items, self.index + 1);
+}
+
+export function ${fn::map_iterator_ne}<K, V>(self: ${typ::map_cursor}<K, V>, other: ${typ::map_cursor}<K, V>): boolean {
+  return self.index !== other.index;
+}
+
+export function ${fn::set_size}<T>(self: ${typ::set_type}<T>): number {
+  return self.size;
+}
+
+export function ${fn::set_begin}<T>(self: ${typ::set_type}<T>): ${typ::set_cursor}<T> {
+  return new ${typ::set_cursor}([...self], 0);
+}
+
+export function ${fn::set_end}<T>(self: ${typ::set_type}<T>): ${typ::set_cursor}<T> {
+  const items = [...self];
+  return new ${typ::set_cursor}(items, items.length);
+}
+
+export function ${fn::set_insert}<T>(self: ${typ::set_type}<T>, value: T): void {
+  self.add(value);
+}
+
+export function ${fn::set_reserve}<T>(_self: ${typ::set_type}<T>, _n: number): boolean {
+  return true;
+}
+
+export function ${fn::set_clear}<T>(self: ${typ::set_type}<T>): void {
+  self.clear();
+}
+
+export class ${typ::set_cursor}<T> {
+  constructor(public items: T[], public index: number) {}
+}
+
+export function ${fn::set_iterator_value}<T>(self: ${typ::set_cursor}<T>): T {
+  return self.items[self.index];
+}
+
+export function ${fn::set_iterator_next}<T>(self: ${typ::set_cursor}<T>): ${typ::set_cursor}<T> {
+  return new ${typ::set_cursor}(self.items, self.index + 1);
+}
+
+export function ${fn::set_iterator_ne}<T>(self: ${typ::set_cursor}<T>, other: ${typ::set_cursor}<T>): boolean {
+  return self.index !== other.index;
+}
+
+export type ${typ::alternative_type} = readonly [number, unknown];
+
+export function ${fn::make_alternative}(index: number, value: unknown): ${typ::alternative_type} {
+  return [index, value];
+}
+
+export function ${fn::alternative_index}(self: ${typ::alternative_type}): number {
+  return self[0];
+}
+
+export function ${fn::alternative_value}(self: ${typ::alternative_type}, _i: number): unknown {
+  return self[1];
 }
 
 // Error
@@ -442,16 +436,6 @@ export class ${cls::result_sink_type}<T> {
   private _${mem::ok} = false;
   private _${mem::value}: T | undefined;
   private _${mem::err}: ${cls::error_type} | null = null;
-  private _${mem::pending}: Promise<T | undefined> | null = null;
-  private _${mem::resolve}: ((value: T | undefined) => void) | null = null;
-  private _${mem::reject}: ((err: ${cls::error_type}) => void) | null = null;
-
-  then<TResult1 = T | undefined, TResult2 = never>(
-    onfulfilled?: ((value: T | undefined) => TResult1 | PromiseLike<TResult1>) | null,
-    onrejected?: ((reason: ${cls::error_type}) => TResult2 | PromiseLike<TResult2>) | null,
-  ): Promise<TResult1 | TResult2> {
-    return this._${fn::promise}().then(onfulfilled, onrejected);
-  }
 
   ${fn::on_result}(fn: (value?: T) => void): void {
     this._${mem::on_result} = fn;
@@ -469,7 +453,6 @@ export class ${cls::result_sink_type}<T> {
     this._${mem::ok} = true;
     this._${mem::value} = value;
     if (this._${mem::on_result}) this._${mem::on_result}(value);
-    if (this._${mem::resolve} !== null) this._${mem::resolve}(value);
   }
 
   _${fn::set_error}(err: ${cls::error_type}): void {
@@ -477,20 +460,6 @@ export class ${cls::result_sink_type}<T> {
     this._${mem::ready} = true;
     this._${mem::err} = err;
     if (this._${mem::on_error}) this._${mem::on_error}(err);
-    if (this._${mem::reject} !== null) this._${mem::reject}(err);
-  }
-
-  private _${fn::promise}(): Promise<T | undefined> {
-    if (this._${mem::pending} === null) {
-      this._${mem::pending} = new Promise<T | undefined>((resolve, reject) => {
-        this._${mem::resolve} = resolve;
-        this._${mem::reject} = reject;
-        if (!this._${mem::ready}) return;
-        if (this._${mem::err} !== null) reject(this._${mem::err});
-        else resolve(this._${mem::value});
-      });
-    }
-    return this._${mem::pending};
   }
 }
 
@@ -503,4 +472,62 @@ export function ${fn::make_result}<T>(): ${cls::result_parts}<T> {
   parts.${mem::sink}._${mem::source} = parts.${mem::source};
   parts.${mem::source}._${mem::sink} = parts.${mem::sink};
   return parts;
+}
+
+export class ${cls::native_async_type}<T> {
+  private _${mem::pending}: Promise<T | undefined> | null = null;
+
+  constructor(private readonly _${mem::sink}: ${cls::result_sink_type}<T>) {}
+
+  ${fn::release}(): ${cls::result_sink_type}<T> {
+    return this._${mem::sink};
+  }
+
+  ${fn::on_result}(fn: (value?: T) => void): void {
+    this._${mem::sink}.${fn::on_result}(fn);
+  }
+
+  ${fn::on_error}(fn: (err: ${cls::error_type}) => void): void {
+    this._${mem::sink}.${fn::on_error}(fn);
+  }
+
+  then<TResult1 = T | undefined, TResult2 = never>(
+    onfulfilled?: ((value: T | undefined) => TResult1 | PromiseLike<TResult1>) | null,
+    onrejected?: ((reason: ${cls::error_type}) => TResult2 | PromiseLike<TResult2>) | null,
+  ): Promise<TResult1 | TResult2> {
+    return this._${fn::promise}().then(onfulfilled, onrejected);
+  }
+
+  private _${fn::promise}(): Promise<T | undefined> {
+    if (this._${mem::pending} === null) {
+      this._${mem::pending} = new Promise<T | undefined>((resolve, reject) => {
+        this._${mem::sink}.${fn::on_result}((value) => resolve(value));
+        this._${mem::sink}.${fn::on_error}((err) => reject(err));
+      });
+    }
+    return this._${mem::pending};
+  }
+}
+
+export function ${fn::result_to_native_async}<T>(sink: ${cls::result_sink_type}<T>): ${cls::native_async_type}<T> {
+  return new ${cls::native_async_type}<T>(sink);
+}
+
+export function ${fn::native_async_to_result}<T>(value: ${cls::result_sink_type}<T> | ${cls::native_async_type}<T> | PromiseLike<T> | T): ${cls::result_sink_type}<T> {
+  if (value instanceof ${cls::result_sink_type}) return value;
+  if (value instanceof ${cls::native_async_type}) return value.${fn::release}();
+  const parts = ${fn::make_result}<T>();
+  if (value !== null && typeof value === "object" && "then" in value) {
+    Promise.resolve(value as PromiseLike<T>).then(
+      (result) => {
+        parts.${mem::source}.${fn::set_value}(result);
+      },
+      (err: unknown) => {
+        parts.${mem::source}.${fn::set_error}(typeof err === "number" ? err : ${fn::make_error_internal_error}());
+      },
+    );
+    return parts.${mem::sink};
+  }
+  parts.${mem::source}.${fn::set_value}(value as T);
+  return parts.${mem::sink};
 }

@@ -17,7 +17,7 @@ def test_cpp_emitter_writes_public_surface(demo_ir: Ir, tmp_path: Path):
     assert "class outbound_api" in outbound
     assert "set_u16(" in outbound
     assert "frpc_internal_send_builtins_empty(" in outbound
-    assert "virtual constexpr void set_u16(" in inbound
+    assert "virtual ::frpc::config::result_sink_type<void> set_u16(" in inbound
     assert "static constexpr void encode_frpc_u16(" in codec
     assert "check_decode_frpc_u16(" not in codec
     assert "using builtin_u16 = ::frpc::config::u16_type;" in types

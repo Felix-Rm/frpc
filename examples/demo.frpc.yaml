@@ -475,3 +475,25 @@ api:
         args: {}
         returns: "map[string, list[status]]"
         timeout: 1000
+      - name: send_set_string
+        from: client
+        to: server
+        args: { value: "set[string]" }
+        oneway: true
+      - name: send_set_string
+        from: server
+        to: client
+        args: { value: "set[string]" }
+        oneway: true
+      - name: get_set_string
+        from: client
+        to: server
+        args: {}
+        returns: "set[string]"
+        timeout: 1000
+      - name: get_set_string
+        from: server
+        to: client
+        args: {}
+        returns: "set[string]"
+        timeout: 1000

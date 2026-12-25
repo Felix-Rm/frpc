@@ -1,4 +1,4 @@
-from frpc.ir.typespec import ListType, MapType, NamedType, PrimitiveType, TypeExpr
+from frpc.ir.typespec import ListType, MapType, NamedType, PrimitiveType, SetType, TypeExpr
 
 
 def prefixed_type_key(expr: TypeExpr, prefix: str) -> str:
@@ -9,6 +9,8 @@ def prefixed_type_key(expr: TypeExpr, prefix: str) -> str:
             return f"{prefix}_list_{prefixed_type_key(e, prefix)}"
         case MapType(key=k, value=v):
             return f"{prefix}_map_{prefixed_type_key(k, prefix)}_{prefixed_type_key(v, prefix)}"
+        case SetType(element=e):
+            return f"{prefix}_set_{prefixed_type_key(e, prefix)}"
         case _:
             return f"{prefix}_unknown"
 

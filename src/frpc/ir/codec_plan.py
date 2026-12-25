@@ -2,7 +2,7 @@ from dataclasses import dataclass, field
 
 from frpc.ir.leaves import choose_call_ids, collect_pair_leaves
 from frpc.ir.model import AlternativeDef, EnumDef, Ir, StructDef
-from frpc.ir.typespec import ListType, MapType, NamedType, PrimitiveType, TypeExpr, VoidType
+from frpc.ir.typespec import ListType, MapType, NamedType, PrimitiveType, SetType, TypeExpr, VoidType
 
 INT_CODECS: tuple[tuple[int, str, bool], ...] = (
     (8, "i8", True),
@@ -24,6 +24,7 @@ class CodecUsage:
     named: set[str] = field(default_factory=set)
     lists: set[ListType] = field(default_factory=set)
     maps: set[MapType] = field(default_factory=set)
+    sets: set[SetType] = field(default_factory=set)
 
 
 def collect_codec_usage(ir: Ir) -> CodecUsage:
@@ -57,6 +58,9 @@ def collect_codec_usage(ir: Ir) -> CodecUsage:
                 usage.maps.add(expr)
                 walk(k)
                 walk(v)
+            case SetType(element=e):
+                usage.sets.add(expr)
+                walk(e)
 
     for leaf in collect_pair_leaves(ir):
         for _, arg_type in leaf.args:
@@ -80,6 +84,8 @@ def nesting_depth(expr: TypeExpr) -> int:
             return 1 + nesting_depth(e)
         case MapType(key=k, value=v):
             return 1 + max(nesting_depth(k), nesting_depth(v))
+        case SetType(element=e):
+            return 1 + nesting_depth(e)
         case _:
             return 0
 
@@ -92,6 +98,8 @@ def type_key(expr: TypeExpr) -> str:
             return f"list_{type_key(e)}"
         case MapType(key=k, value=v):
             return f"map_{type_key(k)}_{type_key(v)}"
+        case SetType(element=e):
+            return f"set_{type_key(e)}"
         case _:
             return "unknown"
 
@@ -135,6 +143,11 @@ class MapCodec:
 
 
 @dataclass(frozen=True, slots=True)
+class SetCodec:
+    expr: SetType
+
+
+@dataclass(frozen=True, slots=True)
 class StructCodec:
     name: str
     fields: tuple[tuple[str, TypeExpr], ...]
@@ -156,7 +169,7 @@ class AlternativeCodec:
     tags: tuple[int, ...]
 
 
-type CodecUnit = PrimCodec | IntCodec | FloatCodec | SizeCodec | BytesCodec | ListCodec | MapCodec | StructCodec | EnumCodec | AlternativeCodec
+type CodecUnit = PrimCodec | IntCodec | FloatCodec | SizeCodec | BytesCodec | ListCodec | MapCodec | SetCodec | StructCodec | EnumCodec | AlternativeCodec
 
 
 def build_codec_plan(ir: Ir, usage: CodecUsage | None = None) -> tuple[CodecUsage, tuple[CodecUnit, ...]]:
@@ -180,6 +193,8 @@ def build_codec_plan(ir: Ir, usage: CodecUsage | None = None) -> tuple[CodecUsag
         units.append(ListCodec(list_ty))
     for map_ty in sorted(usage.maps, key=lambda e: (nesting_depth(e), type_key(e))):
         units.append(MapCodec(map_ty))
+    for set_ty in sorted(usage.sets, key=lambda e: (nesting_depth(e), type_key(e))):
+        units.append(SetCodec(set_ty))
     for name in ir.schema.type_order:
         if name not in usage.named:
             continue

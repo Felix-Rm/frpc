@@ -2,12 +2,16 @@ from collections.abc import Callable
 from enum import IntEnum
 from typing import Any, Protocol
 
-from frpc_config import ${cls::active_call_buffer_type}, ${cls::error_type}, ${fn::make_error_buffer_busy}, ${fn::make_error_internal_error}, ${fn::make_error_invalid_call_id}, ${fn::make_error_no_pending_message_slot}, ${fn::make_error_ok}, ${fn::make_error_response_timeout}, ${cls::message_buffer_type}, ${fn::now_ms}, ${cls::result_sink_type}
+from frpc_config import ${cls::active_call_buffer_type}, ${cls::error_type}, ${fn::make_error_buffer_busy}, ${fn::make_error_internal_error}, ${fn::make_error_invalid_call_id}, ${fn::make_error_no_pending_message_slot}, ${fn::make_error_ok}, ${fn::make_error_response_timeout}, ${cls::message_buffer_type}, ${cls::native_async_type}, ${fn::native_async_to_result}, ${fn::now_ms}, ${cls::result_sink_type}
 
 
 class _FrpcPeer(Protocol):
     def ${pfx::fn::attach}(self, connector: ${classname}) -> None: ...
     def ${pfx::fn::on_package}(self, buffer: ${cls::message_buffer_type}.${cls::const_view_type}) -> ${cls::error_type}: ...
+
+
+class _FrpcHandlers(_FrpcPeer, Protocol):
+    def ${pfx::fn::flush_replies}(self) -> None: ...
 
 
 class ${typ::state}(IntEnum):
@@ -17,10 +21,11 @@ class ${typ::state}(IntEnum):
     ${enm::call_write} = 3
     ${enm::reply} = 4
     ${enm::reply_write} = 5
+    ${enm::handling} = 6
 
 
 class ${classname}:
-    def __init__(self, write: Callable[[${cls::message_buffer_type}.${cls::const_view_type}], ${cls::result_sink_type}[int]], calls: _FrpcPeer, handlers: _FrpcPeer, codec: object) -> None:
+    def __init__(self, write: Callable[[${cls::message_buffer_type}.${cls::const_view_type}], ${cls::native_async_type}[int]], calls: _FrpcPeer, handlers: _FrpcHandlers, codec: object) -> None:
         self._${mem::write} = write
         self._${mem::buffer} = ${cls::message_buffer_type}()
         self._${mem::frame} = self._${mem::buffer}.view(0, 0)
@@ -31,6 +36,7 @@ class ${classname}:
         self._${mem::correlation_state} = 0x9E37
         self._${mem::on_outbound_package} = calls.${pfx::fn::on_package}
         self._${mem::on_inbound_package} = handlers.${pfx::fn::on_package}
+        self._${mem::flush_replies} = handlers.${pfx::fn::flush_replies}
         del codec
         calls.${pfx::fn::attach}(self)
         handlers.${pfx::fn::attach}(self)
@@ -45,6 +51,17 @@ class ${classname}:
         if self._${mem::transmit_state} != ${typ::state}.${enm::receiving}:
             return
         self._${fn::release_buffer}()
+
+    def ${fn::hold_inbound}(self) -> None:
+        if self._${mem::transmit_state} != ${typ::state}.${enm::idle}:
+            return
+        self._${mem::transmit_state} = ${typ::state}.${enm::handling}
+
+    def ${fn::release_inbound}(self) -> None:
+        if self._${mem::transmit_state} != ${typ::state}.${enm::handling}:
+            return
+        self._${mem::transmit_state} = ${typ::state}.${enm::idle}
+        self._${mem::flush_replies}()
 
     def ${fn::flush_message_buffer}(self, remaining: ${cls::message_buffer_type}.${cls::view_type}, source: Any = None, correlation: int = 0, timeout_ms: int = 0) -> ${cls::error_type} | None:
         if source is not None:
@@ -155,9 +172,10 @@ class ${classname}:
         if len(self._${mem::frame}) == 0:
             self._${fn::complete_send_call}(${fn::make_error_ok}())
             self._${fn::release_buffer}()
+            self._${mem::flush_replies}()
             return
         self._${mem::transmit_state} = ${typ::state}.${enm::call_write} if self._${mem::transmit_state} == ${typ::state}.${enm::call} else ${typ::state}.${enm::reply_write}
-        self._${mem::write_result} = self._${mem::write}(${cls::message_buffer_type}.${cls::const_view_type}(self._${mem::frame}))
+        self._${mem::write_result} = ${fn::native_async_to_result}(self._${mem::write}(${cls::message_buffer_type}.${cls::const_view_type}(self._${mem::frame})))
 
         def handle_error(err: ${cls::error_type}) -> None:
             self._${fn::finish_write}(err, 0)
@@ -199,6 +217,7 @@ class ${classname}:
         if err != ${fn::make_error_ok}():
             self._${fn::complete_send_call}(err)
             self._${fn::release_buffer}()
+            self._${mem::flush_replies}()
             return
         if n > len(self._${mem::frame}):
             n = len(self._${mem::frame})
@@ -208,6 +227,7 @@ class ${classname}:
             return
         self._${fn::complete_send_call}(${fn::make_error_ok}())
         self._${fn::release_buffer}()
+        self._${mem::flush_replies}()
 
     def _${fn::decode_incoming}(self) -> None:
         if (self._${mem::transmit_state} != ${typ::state}.${enm::idle} and self._${mem::transmit_state} != ${typ::state}.${enm::receiving}) or len(self._${mem::frame}) == 0:
@@ -233,9 +253,10 @@ class ${classname}:
             remaining = view.subview(size_width, body_len)
             err = self._${mem::on_inbound_package}(remaining)
         del err
-        if self._${mem::transmit_state} != ${typ::state}.${enm::receiving}:
-            return
-        self._${fn::release_buffer}()
+        if self._${mem::transmit_state} == ${typ::state}.${enm::receiving}:
+            self._${fn::release_buffer}()
+        if self._${mem::transmit_state} == ${typ::state}.${enm::idle}:
+            self._${mem::flush_replies}()
 
     def _${fn::expire_pending}(self) -> None:
         now = ${fn::now_ms}()

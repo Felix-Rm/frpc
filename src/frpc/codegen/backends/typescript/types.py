@@ -4,7 +4,7 @@ from frpc.config import CodeStyle
 from frpc.ir.codec_plan import collect_codec_usage
 from frpc.ir.hashutil import format_enum_tag
 from frpc.ir.model import AlternativeDef, EnumDef, Ir, StructDef
-from frpc.ir.typespec import ListType, MapType, NamedType, PrimitiveType, TypeExpr
+from frpc.ir.typespec import ListType, MapType, NamedType, PrimitiveType, SetType, TypeExpr
 
 
 def ts_type(names: Names, expr: TypeExpr) -> str:
@@ -17,6 +17,8 @@ def ts_type(names: Names, expr: TypeExpr) -> str:
             return f"{names.config_type('list_type')}<{ts_type(names, e)}>"
         case MapType(key=k, value=v):
             return f"{names.config_type('map_type')}<{ts_type(names, k)}, {ts_type(names, v)}>"
+        case SetType(element=e):
+            return f"{names.config_type('set_type')}<{ts_type(names, e)}>"
         case _:
             return "unknown"
 
@@ -34,6 +36,9 @@ def collect_ts_names(names: Names, expr: TypeExpr, builtins: set[str], container
             containers.add("map_type")
             collect_ts_names(names, k, builtins, containers, named)
             collect_ts_names(names, v, builtins, containers, named)
+        case SetType(element=e):
+            containers.add("set_type")
+            collect_ts_names(names, e, builtins, containers, named)
         case _:
             return
 

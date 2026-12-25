@@ -70,6 +70,10 @@ def leaf_internal_receive(leaf: RpcLeaf, style: CodeStyle, prefix: str) -> str:
     return _internal_func(f"receive_{leaf_path(leaf)}", style, prefix)
 
 
+def leaf_internal_reply(leaf: RpcLeaf, style: CodeStyle, prefix: str) -> str:
+    return _internal_func(f"reply_{leaf_path(leaf)}", style, prefix)
+
+
 def getter_chain(path: list[str], style: CodeStyle) -> str:
     return ".".join(f"{func_name(seg, style)}()" for seg in path)
 
@@ -79,14 +83,7 @@ def nested_qual(root_name: str, path: list[str], style: CodeStyle) -> str:
     return "::".join(parts)
 
 
-def _handler_return_type(leaf: RpcLeaf, config_ns: str, type_ns: str, style: CodeStyle) -> str:
-    if leaf.oneway or isinstance(leaf.returns, VoidType):
-        return "void"
-    assert leaf.returns is not None
-    return qualified_cpp_type(leaf.returns, config_ns, type_ns, style)
-
-
 def emit_handler_virtual(leaf: RpcLeaf, config_ns: str, type_ns: str, style: CodeStyle) -> str:
     params = method_params(leaf, config_ns, type_ns, style)
-    ret = _handler_return_type(leaf, config_ns, type_ns, style)
-    return f"virtual constexpr {ret} {func_name(leaf.name, style)}({params}) = 0;"
+    _, ret = call_method_signature(leaf, config_ns, type_ns, style)
+    return f"virtual {ret} {func_name(leaf.name, style)}({params}) = 0;"

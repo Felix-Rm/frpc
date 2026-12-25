@@ -18,6 +18,10 @@ def internal_receive(names: Names, leaf: RpcLeaf, name_prefix: str) -> str:
     return names.private_fn(name_prefix, f"internal_receive_{leaf_path(leaf)}")
 
 
+def internal_reply(names: Names, leaf: RpcLeaf, name_prefix: str) -> str:
+    return names.private_fn(name_prefix, f"internal_reply_{leaf_path(leaf)}")
+
+
 def glue(names: Names, name: str, name_prefix: str) -> str:
     return names.connector_fn(name, name_prefix)
 

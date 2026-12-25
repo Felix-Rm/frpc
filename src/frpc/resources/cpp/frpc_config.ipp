@@ -2,169 +2,71 @@
 
 #include <chrono>
 #include <cstring>
+#include <functional>
 #include <new>
 
 namespace ${namespace} {
 
 // Codec types
 
-constexpr ${typ::string_type}::${typ::string_type}(${typ::char_type} const* text) {
-  ${typ::size_type} n = 0;
-  while (text[n] != 0) ++n;
-  ${mem::storage}.assign(text, n);
+template <typename K>
+${typ::size_type} map_key_hash::operator()(K const& key) const noexcept {
+  if constexpr (std::is_same_v<K, ${typ::string_type}>) {
+    return std::hash<std::string>{}(key);
+  } else if constexpr (std::is_same_v<K, ${typ::bytes_type}>) {
+    ${typ::size_type} hash = 1469598103934665603ull;
+    for (${typ::u8_type} byte : key) {
+      hash ^= byte;
+      hash *= 1099511628211ull;
+    }
+    return hash;
+  } else {
+    return std::hash<K>{}(key);
+  }
 }
 
-constexpr ${typ::size_type} ${typ::string_type}::size() const { return ${mem::storage}.size(); }
+constexpr ${typ::size_type} ${fn::string_size}(${typ::string_type} const& self) { return self.size(); }
 
-constexpr ${typ::char_type}* ${typ::string_type}::data() { return ${mem::storage}.data(); }
+constexpr ${typ::char_type}* ${fn::string_data}(${typ::string_type}& self) { return self.data(); }
 
-constexpr ${typ::char_type} const* ${typ::string_type}::data() const { return ${mem::storage}.data(); }
+constexpr ${typ::char_type} const* ${fn::string_data}(${typ::string_type} const& self) { return self.data(); }
 
-constexpr ${typ::bool_type} ${typ::string_type}::reserve(${typ::size_type} n) {
+constexpr ${typ::bool_type} ${fn::string_reserve}(${typ::string_type}& self, ${typ::size_type} n) {
   try {
-    ${mem::storage}.reserve(n);
+    self.reserve(n);
   } catch (std::bad_alloc const&) {
     return false;
   }
   return true;
 }
 
-constexpr ${typ::bool_type} ${typ::string_type}::resize(${typ::size_type} n) {
+constexpr ${typ::bool_type} ${fn::string_resize}(${typ::string_type}& self, ${typ::size_type} n) {
   try {
-    ${mem::storage}.resize(n);
+    self.resize(n);
   } catch (std::bad_alloc const&) {
     return false;
   }
   return true;
 }
 
-constexpr ${typ::bool_type} ${typ::string_type}::operator==(${typ::string_type} const& other) const {
-  if (size() != other.size()) return false;
-  for (${typ::size_type} i = 0; i < size(); ++i) {
-    if (data()[i] != other.data()[i]) return false;
-  }
-  return true;
-}
+constexpr ${typ::size_type} ${fn::bytes_size}(${typ::bytes_type} const& self) { return self.size(); }
 
-constexpr ${typ::bool_type} ${typ::string_type}::operator==(${typ::char_type} const* other) const {
-  ${typ::size_type} n = 0;
-  while (other[n] != 0) ++n;
-  if (size() != n) return false;
-  for (${typ::size_type} i = 0; i < n; ++i) {
-    if (data()[i] != other[i]) return false;
-  }
-  return true;
-}
+constexpr ${typ::u8_type}* ${fn::bytes_data}(${typ::bytes_type}& self) { return self.data(); }
 
-constexpr ${typ::bytes_type}::${typ::bytes_type}(std::initializer_list<${typ::u8_type}> values) : ${mem::storage}(values) {}
+constexpr ${typ::u8_type} const* ${fn::bytes_data}(${typ::bytes_type} const& self) { return self.data(); }
 
-constexpr ${typ::size_type} ${typ::bytes_type}::size() const { return ${mem::storage}.size(); }
-
-constexpr ${typ::u8_type}* ${typ::bytes_type}::data() { return ${mem::storage}.data(); }
-
-constexpr ${typ::u8_type} const* ${typ::bytes_type}::data() const { return ${mem::storage}.data(); }
-
-constexpr ${typ::bool_type} ${typ::bytes_type}::reserve(${typ::size_type} n) {
+constexpr ${typ::bool_type} ${fn::bytes_reserve}(${typ::bytes_type}& self, ${typ::size_type} n) {
   try {
-    ${mem::storage}.reserve(n);
+    self.reserve(n);
   } catch (std::bad_alloc const&) {
     return false;
   }
   return true;
 }
 
-constexpr ${typ::bool_type} ${typ::bytes_type}::resize(${typ::size_type} n) {
+constexpr ${typ::bool_type} ${fn::bytes_resize}(${typ::bytes_type}& self, ${typ::size_type} n) {
   try {
-    ${mem::storage}.resize(n);
-  } catch (std::bad_alloc const&) {
-    return false;
-  }
-  return true;
-}
-
-constexpr ${typ::bool_type} ${typ::bytes_type}::operator==(${typ::bytes_type} const& other) const {
-  if (size() != other.size()) return false;
-  for (${typ::size_type} i = 0; i < size(); ++i) {
-    if (data()[i] != other.data()[i]) return false;
-  }
-  return true;
-}
-
-template <typename T>
-constexpr ${typ::list_type}<T>::${typ::iterator_type}::${typ::iterator_type}(T* ptr) : ${mem::ptr}(ptr) {}
-
-template <typename T>
-constexpr T& ${typ::list_type}<T>::${typ::iterator_type}::value() const {
-  return *${mem::ptr};
-}
-
-template <typename T>
-constexpr ${typ::list_type}<T>::${typ::iterator_type} ${typ::list_type}<T>::${typ::iterator_type}::operator++() {
-  ++${mem::ptr};
-  return *this;
-}
-
-template <typename T>
-constexpr ${typ::bool_type} ${typ::list_type}<T>::${typ::iterator_type}::operator!=(${typ::iterator_type} other) const {
-  return ${mem::ptr} != other.${mem::ptr};
-}
-
-template <typename T>
-constexpr ${typ::list_type}<T>::${cls::const_iterator_type}::${cls::const_iterator_type}(T const* ptr) : ${mem::ptr}(ptr) {}
-
-template <typename T>
-constexpr T const& ${typ::list_type}<T>::${cls::const_iterator_type}::value() const {
-  return *${mem::ptr};
-}
-
-template <typename T>
-constexpr ${typ::list_type}<T>::${cls::const_iterator_type} ${typ::list_type}<T>::${cls::const_iterator_type}::operator++() {
-  ++${mem::ptr};
-  return *this;
-}
-
-template <typename T>
-constexpr ${typ::bool_type} ${typ::list_type}<T>::${cls::const_iterator_type}::operator!=(${cls::const_iterator_type} other) const {
-  return ${mem::ptr} != other.${mem::ptr};
-}
-
-template <typename T>
-constexpr ${typ::list_type}<T>::${typ::list_type}(std::initializer_list<T> values) : ${mem::storage}(values) {}
-
-template <typename T>
-constexpr ${typ::size_type} ${typ::list_type}<T>::size() const {
-  return ${mem::storage}.size();
-}
-
-template <typename T>
-constexpr ${typ::list_type}<T>::${typ::iterator_type} ${typ::list_type}<T>::begin() {
-  return ${typ::iterator_type}{${mem::storage}.data()};
-}
-
-template <typename T>
-constexpr ${typ::list_type}<T>::${typ::iterator_type} ${typ::list_type}<T>::end() {
-  return ${typ::iterator_type}{${mem::storage}.data() + ${mem::storage}.size()};
-}
-
-template <typename T>
-constexpr ${typ::list_type}<T>::${cls::const_iterator_type} ${typ::list_type}<T>::begin() const {
-  return ${cls::const_iterator_type}{${mem::storage}.data()};
-}
-
-template <typename T>
-constexpr ${typ::list_type}<T>::${cls::const_iterator_type} ${typ::list_type}<T>::end() const {
-  return ${cls::const_iterator_type}{${mem::storage}.data() + ${mem::storage}.size()};
-}
-
-template <typename T>
-constexpr void ${typ::list_type}<T>::push_back(T value) {
-  ${mem::storage}.push_back(${fn::move}(value));
-}
-
-template <typename T>
-constexpr ${typ::bool_type} ${typ::list_type}<T>::reserve(${typ::size_type} n) {
-  try {
-    ${mem::storage}.reserve(n);
+    self.resize(n);
   } catch (std::bad_alloc const&) {
     return false;
   }
@@ -172,126 +74,220 @@ constexpr ${typ::bool_type} ${typ::list_type}<T>::reserve(${typ::size_type} n) {
 }
 
 template <typename T>
-constexpr void ${typ::list_type}<T>::clear() {
-  ${mem::storage}.clear();
+constexpr ${typ::size_type} ${fn::list_size}(${typ::list_type}<T> const& self) {
+  return self.size();
+}
+
+template <typename T>
+constexpr auto ${fn::list_begin}(${typ::list_type}<T>& self) {
+  return self.begin();
+}
+
+template <typename T>
+constexpr auto ${fn::list_begin}(${typ::list_type}<T> const& self) {
+  return self.begin();
+}
+
+template <typename T>
+constexpr auto ${fn::list_end}(${typ::list_type}<T>& self) {
+  return self.end();
+}
+
+template <typename T>
+constexpr auto ${fn::list_end}(${typ::list_type}<T> const& self) {
+  return self.end();
+}
+
+template <typename T>
+constexpr void ${fn::list_push_back}(${typ::list_type}<T>& self, T value) {
+  self.push_back(${namespace}::${fn::move}(value));
+}
+
+template <typename T>
+constexpr ${typ::bool_type} ${fn::list_reserve}(${typ::list_type}<T>& self, ${typ::size_type} n) {
+  try {
+    self.reserve(n);
+  } catch (std::bad_alloc const&) {
+    return false;
+  }
+  return true;
+}
+
+template <typename T>
+constexpr void ${fn::list_clear}(${typ::list_type}<T>& self) {
+  self.clear();
+}
+
+template <typename It>
+constexpr decltype(auto) ${fn::list_iterator_value}(It& self) {
+  return *self;
+}
+
+template <typename It>
+constexpr It ${fn::list_iterator_next}(It self) {
+  ++self;
+  return self;
+}
+
+template <typename It>
+constexpr ${typ::bool_type} ${fn::list_iterator_ne}(It const& self, It const& other) {
+  return self != other;
 }
 
 template <typename K, typename V>
-${typ::map_type}<K, V>::${typ::iterator_type}::${typ::iterator_type}(${cls::storage_iterator} it) : ${mem::it}(it) {}
-
-template <typename K, typename V>
-K const& ${typ::map_type}<K, V>::${typ::iterator_type}::key() const {
-  return ${mem::it}->first;
+${typ::size_type} ${fn::map_size}(${typ::map_type}<K, V> const& self) {
+  return self.size();
 }
 
 template <typename K, typename V>
-V& ${typ::map_type}<K, V>::${typ::iterator_type}::value() const {
-  return ${mem::it}->second;
+auto ${fn::map_begin}(${typ::map_type}<K, V>& self) {
+  return self.begin();
 }
 
 template <typename K, typename V>
-${typ::map_type}<K, V>::${typ::iterator_type} ${typ::map_type}<K, V>::${typ::iterator_type}::operator++() {
-  ++${mem::it};
-  return *this;
+auto ${fn::map_begin}(${typ::map_type}<K, V> const& self) {
+  return self.begin();
 }
 
 template <typename K, typename V>
-${typ::bool_type} ${typ::map_type}<K, V>::${typ::iterator_type}::operator!=(${typ::iterator_type} other) const {
-  return ${mem::it} != other.${mem::it};
+auto ${fn::map_end}(${typ::map_type}<K, V>& self) {
+  return self.end();
 }
 
 template <typename K, typename V>
-${typ::map_type}<K, V>::${cls::const_iterator_type}::${cls::const_iterator_type}(${cls::storage_iterator} it) : ${mem::it}(it) {}
-
-template <typename K, typename V>
-K const& ${typ::map_type}<K, V>::${cls::const_iterator_type}::key() const {
-  return ${mem::it}->first;
+auto ${fn::map_end}(${typ::map_type}<K, V> const& self) {
+  return self.end();
 }
 
 template <typename K, typename V>
-V const& ${typ::map_type}<K, V>::${cls::const_iterator_type}::value() const {
-  return ${mem::it}->second;
+void ${fn::map_insert}(${typ::map_type}<K, V>& self, K key, V value) {
+  self.insert_or_assign(${namespace}::${fn::move}(key), ${namespace}::${fn::move}(value));
 }
 
 template <typename K, typename V>
-${typ::map_type}<K, V>::${cls::const_iterator_type} ${typ::map_type}<K, V>::${cls::const_iterator_type}::operator++() {
-  ++${mem::it};
-  return *this;
+void ${fn::map_clear}(${typ::map_type}<K, V>& self) {
+  self.clear();
 }
 
-template <typename K, typename V>
-${typ::bool_type} ${typ::map_type}<K, V>::${cls::const_iterator_type}::operator!=(${cls::const_iterator_type} other) const {
-  return ${mem::it} != other.${mem::it};
+template <typename It>
+decltype(auto) ${fn::map_iterator_key}(It& self) {
+  return self->first;
 }
 
-template <typename K, typename V>
-${typ::map_type}<K, V>::${typ::map_type}(std::initializer_list<std::pair<K, V>> values) {
-  for (auto const& entry : values) ${mem::storage}.insert(entry);
+template <typename It>
+decltype(auto) ${fn::map_iterator_value}(It& self) {
+  return self->second;
 }
 
-template <typename K, typename V>
-${typ::size_type} ${typ::map_type}<K, V>::size() const {
-  return ${mem::storage}.size();
+template <typename It>
+It ${fn::map_iterator_next}(It self) {
+  ++self;
+  return self;
 }
 
-template <typename K, typename V>
-${typ::map_type}<K, V>::${typ::iterator_type} ${typ::map_type}<K, V>::begin() {
-  return ${typ::iterator_type}{${mem::storage}.begin()};
+template <typename It>
+${typ::bool_type} ${fn::map_iterator_ne}(It const& self, It const& other) {
+  return self != other;
 }
 
-template <typename K, typename V>
-${typ::map_type}<K, V>::${typ::iterator_type} ${typ::map_type}<K, V>::end() {
-  return ${typ::iterator_type}{${mem::storage}.end()};
+template <typename T>
+${typ::size_type} ${fn::set_size}(${typ::set_type}<T> const& self) {
+  return self.size();
 }
 
-template <typename K, typename V>
-${typ::map_type}<K, V>::${cls::const_iterator_type} ${typ::map_type}<K, V>::begin() const {
-  return ${cls::const_iterator_type}{${mem::storage}.begin()};
+template <typename T>
+auto ${fn::set_begin}(${typ::set_type}<T>& self) {
+  return self.begin();
 }
 
-template <typename K, typename V>
-${typ::map_type}<K, V>::${cls::const_iterator_type} ${typ::map_type}<K, V>::end() const {
-  return ${cls::const_iterator_type}{${mem::storage}.end()};
+template <typename T>
+auto ${fn::set_begin}(${typ::set_type}<T> const& self) {
+  return self.begin();
 }
 
-template <typename K, typename V>
-void ${typ::map_type}<K, V>::insert(K key, V value) {
-  ${mem::storage}.insert({${fn::move}(key), ${fn::move}(value)});
+template <typename T>
+auto ${fn::set_end}(${typ::set_type}<T>& self) {
+  return self.end();
 }
 
-template <typename K, typename V>
-void ${typ::map_type}<K, V>::clear() {
-  ${mem::storage}.clear();
+template <typename T>
+auto ${fn::set_end}(${typ::set_type}<T> const& self) {
+  return self.end();
+}
+
+template <typename T>
+void ${fn::set_insert}(${typ::set_type}<T>& self, T value) {
+  self.insert(${namespace}::${fn::move}(value));
+}
+
+template <typename T>
+${typ::bool_type} ${fn::set_reserve}(${typ::set_type}<T>& self, ${typ::size_type} n) {
+  try {
+    self.reserve(n);
+  } catch (std::bad_alloc const&) {
+    return false;
+  }
+  return true;
+}
+
+template <typename T>
+void ${fn::set_clear}(${typ::set_type}<T>& self) {
+  self.clear();
+}
+
+template <typename It>
+decltype(auto) ${fn::set_iterator_value}(It& self) {
+  return *self;
+}
+
+template <typename It>
+It ${fn::set_iterator_next}(It self) {
+  ++self;
+  return self;
+}
+
+template <typename It>
+${typ::bool_type} ${fn::set_iterator_ne}(It const& self, It const& other) {
+  return self != other;
 }
 
 template <typename... Vs>
-template <typename V>
-  requires(!std::is_same_v<std::remove_cvref_t<V>, ${typ::alternative_type}<Vs...>>)
-constexpr ${typ::alternative_type}<Vs...>::${typ::alternative_type}(V&& value) : ${mem::storage}(${fn::forward}<V>(value)) {}
-
-template <typename... Vs>
-template <typename V>
-  requires(!std::is_same_v<std::remove_cvref_t<V>, ${typ::alternative_type}<Vs...>>)
-constexpr ${typ::alternative_type}<Vs...>& ${typ::alternative_type}<Vs...>::operator=(V&& value) {
-  ${mem::storage} = ${fn::forward}<V>(value);
-  return *this;
+constexpr ${typ::size_type} ${fn::alternative_index}(${typ::alternative_type}<Vs...> const& self) {
+  return self.index();
 }
 
-template <typename... Vs>
-constexpr ${typ::size_type} ${typ::alternative_type}<Vs...>::index() const {
-  return ${mem::storage}.index();
+template <${typ::size_type} I, typename... Vs>
+constexpr decltype(auto) ${fn::alternative_value}(${typ::alternative_type}<Vs...>& self) {
+  return std::get<I>(self);
 }
 
-template <typename... Vs>
-template <${typ::size_type} I>
-constexpr decltype(auto) ${typ::alternative_type}<Vs...>::value() {
-  return std::get<I>(${mem::storage});
+template <${typ::size_type} I, typename... Vs>
+constexpr decltype(auto) ${fn::alternative_value}(${typ::alternative_type}<Vs...> const& self) {
+  return std::get<I>(self);
 }
 
-template <typename... Vs>
-template <${typ::size_type} I>
-constexpr decltype(auto) ${typ::alternative_type}<Vs...>::value() const {
-  return std::get<I>(${mem::storage});
+template <typename Alt, ${typ::size_type} I, typename V>
+constexpr void ${fn::emplace_alternative}(Alt& self, ${typ::size_type} index, V&& value) {
+  if constexpr (I < std::variant_size_v<Alt>) {
+    if (index == I) {
+      if constexpr (std::is_constructible_v<std::variant_alternative_t<I, Alt>, V>) {
+        self.template emplace<I>(${namespace}::${fn::forward}<V>(value));
+      }
+    } else {
+      ${fn::emplace_alternative}<Alt, I + 1>(self, index, ${namespace}::${fn::forward}<V>(value));
+    }
+  } else {
+    static_cast<void>(self);
+    static_cast<void>(index);
+    static_cast<void>(value);
+  }
+}
+
+template <typename Alt, typename V>
+constexpr Alt ${fn::make_alternative}(${typ::size_type} index, V&& value) {
+  Alt self{};
+  ${fn::emplace_alternative}<Alt, 0>(self, index, ${namespace}::${fn::forward}<V>(value));
+  return self;
 }
 
 // C++
@@ -310,42 +306,12 @@ constexpr void ${fn::copy_bytes}(void* dest, void const* src, ${typ::size_type} 
   std::memmove(dest, src, n);
 }
 
-template <typename R, typename... Args>
-${typ::function_type}<R(Args...)>::${typ::function_type}(R (*callback)(Args...)) : ${mem::storage}(callback) {}
-
-template <typename R, typename... Args>
-template <typename Object, typename Class>
+template <typename Object, typename Class, typename R, typename... Args>
   requires(std::is_base_of_v<Class, Object>)
-${typ::function_type}<R(Args...)>::${typ::function_type}(Object* object, R (Class::*target)(Args...)) : ${mem::storage}(${fn::bind_member}(object, target, std::index_sequence_for<Args...>{})) {}
-
-template <typename R, typename... Args>
-${typ::function_type}<R(Args...)>::operator ${typ::bool_type}() const {
-  return static_cast<${typ::bool_type}>(${mem::storage});
-}
-
-template <typename R, typename... Args>
-R ${typ::function_type}<R(Args...)>::operator()(Args... args) const {
-  return ${mem::storage}(${fn::forward}<Args>(args)...);
-}
-
-template <typename R, typename... Args>
-template <${typ::size_type} I>
-auto ${typ::function_type}<R(Args...)>::${fn::placeholder}() {
-  if constexpr (I == 0) return std::placeholders::_1;
-  else if constexpr (I == 1) return std::placeholders::_2;
-  else if constexpr (I == 2) return std::placeholders::_3;
-  else if constexpr (I == 3) return std::placeholders::_4;
-  else if constexpr (I == 4) return std::placeholders::_5;
-  else if constexpr (I == 5) return std::placeholders::_6;
-  else if constexpr (I == 6) return std::placeholders::_7;
-  else if constexpr (I == 7) return std::placeholders::_8;
-  else static_assert(I < 8);
-}
-
-template <typename R, typename... Args>
-template <typename C, typename M, ${typ::size_type}... I>
-std::function<R(Args...)> ${typ::function_type}<R(Args...)>::${fn::bind_member}(C* object, M target, std::index_sequence<I...>) {
-  return std::bind(target, object, ${fn::placeholder}<I>()...);
+${typ::function_type}<R(Args...)> ${fn::make_function}(Object& object, R (Class::*target)(Args...)) {
+  return [held = std::ref(object), target](Args... args) -> R {
+    return (held.get().*target)(${namespace}::${fn::forward}<Args>(args)...);
+  };
 }
 
 // Error
@@ -488,10 +454,10 @@ template <typename T>
 inline ${cls::result_source_handle}::${cls::result_source_handle}(${cls::result_source_type}<T>&& source) {
   static_assert(sizeof(${cls::result_source_type}<T>) <= sizeof(${mem::storage}));
   static_assert(alignof(${cls::result_source_type}<T>) <= alignof(void*));
-  new (${mem::storage}) ${cls::result_source_type}<T>(${fn::move}(source));
+  new (${mem::storage}) ${cls::result_source_type}<T>(${namespace}::${fn::move}(source));
   ${mem::destroy_fn} = [](void* ptr) { static_cast<${cls::result_source_type}<T>*>(ptr)->~${cls::result_source_type}<T>(); };
   ${mem::move_fn} = [](void* dst, void* src) {
-    new (dst) ${cls::result_source_type}<T>(${fn::move}(*static_cast<${cls::result_source_type}<T>*>(src)));
+    new (dst) ${cls::result_source_type}<T>(${namespace}::${fn::move}(*static_cast<${cls::result_source_type}<T>*>(src)));
     static_cast<${cls::result_source_type}<T>*>(src)->~${cls::result_source_type}<T>();
   };
   ${mem::set_error_fn} = [](void* ptr, ${cls::error_type} err) { static_cast<${cls::result_source_type}<T>*>(ptr)->${fn::set_error}(err); };
@@ -609,7 +575,7 @@ inline ${cls::result_sink_type}<T>::${cls::result_sink_type}(${cls::result_sink_
     : ${mem::source}(other.${mem::source}),
       ${mem::result_fn}(std::move(other.${mem::result_fn})),
       ${mem::error_fn}(std::move(other.${mem::error_fn})),
-      ${mem::state}(${fn::move}(other.${mem::state})),
+      ${mem::state}(${namespace}::${fn::move}(other.${mem::state})),
       ${mem::awaiter}(other.${mem::awaiter}) {
   other.${mem::source} = nullptr;
   other.${mem::awaiter} = {};
@@ -623,7 +589,7 @@ inline ${cls::result_sink_type}<T>& ${cls::result_sink_type}<T>::operator=(${cls
   ${mem::source} = other.${mem::source};
   ${mem::result_fn} = std::move(other.${mem::result_fn});
   ${mem::error_fn} = std::move(other.${mem::error_fn});
-  ${mem::state} = ${fn::move}(other.${mem::state});
+  ${mem::state} = ${namespace}::${fn::move}(other.${mem::state});
   ${mem::awaiter} = other.${mem::awaiter};
   other.${mem::source} = nullptr;
   other.${mem::awaiter} = {};
@@ -652,16 +618,16 @@ inline ${cls::result_parts}<T> ${fn::make_result}() {
 template <typename T>
 void ${cls::result_sink_type}<T>::${fn::on_result}(${typ::result_fn_type} fn) {
   ${mem::result_fn} = std::move(fn);
-  if (${mem::state}.index() == 1) {
-    if (${mem::result_fn}) ${mem::result_fn}(${mem::state}.template value<1>());
+  if (${fn::alternative_index}(${mem::state}) == 1) {
+    if (${mem::result_fn}) ${mem::result_fn}(${fn::alternative_value}<1>(${mem::state}));
   }
 }
 
 template <typename T>
 void ${cls::result_sink_type}<T>::${fn::on_error}(${typ::error_fn_type} fn) {
   ${mem::error_fn} = std::move(fn);
-  if (${mem::state}.index() == 2) {
-    if (${mem::error_fn}) ${mem::error_fn}(${mem::state}.template value<2>());
+  if (${fn::alternative_index}(${mem::state}) == 2) {
+    if (${mem::error_fn}) ${mem::error_fn}(${fn::alternative_value}<2>(${mem::state}));
   }
 }
 
@@ -681,7 +647,7 @@ void ${cls::result_sink_type}<T>::${fn::set_error}(${cls::error_type} err) {
 
 template <typename T>
 ${typ::bool_type} ${cls::result_sink_type}<T>::await_ready() const noexcept {
-  return ${mem::state}.index() != 0;
+  return ${fn::alternative_index}(${mem::state}) != 0;
 }
 
 template <typename T>
@@ -696,8 +662,8 @@ ${typ::bool_type} ${cls::result_sink_type}<T>::await_suspend(std::coroutine_hand
 
 template <typename T>
 T ${cls::result_sink_type}<T>::await_resume() const {
-  if (${mem::state}.index() == 2) throw ${mem::state}.template value<2>();
-  return ${mem::state}.template value<1>();
+  if (${fn::alternative_index}(${mem::state}) == 2) throw ${fn::alternative_value}<2>(${mem::state});
+  return ${fn::alternative_value}<1>(${mem::state});
 }
 
 template <typename T>
@@ -714,7 +680,7 @@ inline ${cls::result_sink_type}<void>::${cls::result_sink_type}(${cls::result_si
     : ${mem::source}(other.${mem::source}),
       ${mem::result_fn}(std::move(other.${mem::result_fn})),
       ${mem::error_fn}(std::move(other.${mem::error_fn})),
-      ${mem::state}(${fn::move}(other.${mem::state})),
+      ${mem::state}(${namespace}::${fn::move}(other.${mem::state})),
       ${mem::awaiter}(other.${mem::awaiter}) {
   other.${mem::source} = nullptr;
   other.${mem::awaiter} = {};
@@ -727,7 +693,7 @@ inline ${cls::result_sink_type}<void>& ${cls::result_sink_type}<void>::operator=
   ${mem::source} = other.${mem::source};
   ${mem::result_fn} = std::move(other.${mem::result_fn});
   ${mem::error_fn} = std::move(other.${mem::error_fn});
-  ${mem::state} = ${fn::move}(other.${mem::state});
+  ${mem::state} = ${namespace}::${fn::move}(other.${mem::state});
   ${mem::awaiter} = other.${mem::awaiter};
   other.${mem::source} = nullptr;
   other.${mem::awaiter} = {};
@@ -745,15 +711,15 @@ inline void ${cls::result_sink_type}<void>::${fn::relink}() {
 
 inline void ${cls::result_sink_type}<void>::${fn::on_result}(${typ::result_fn_type} fn) {
   ${mem::result_fn} = std::move(fn);
-  if (${mem::state}.index() == 1) {
+  if (${fn::alternative_index}(${mem::state}) == 1) {
     if (${mem::result_fn}) ${mem::result_fn}();
   }
 }
 
 inline void ${cls::result_sink_type}<void>::${fn::on_error}(${typ::error_fn_type} fn) {
   ${mem::error_fn} = std::move(fn);
-  if (${mem::state}.index() == 2) {
-    if (${mem::error_fn}) ${mem::error_fn}(${mem::state}.template value<2>());
+  if (${fn::alternative_index}(${mem::state}) == 2) {
+    if (${mem::error_fn}) ${mem::error_fn}(${fn::alternative_value}<2>(${mem::state}));
   }
 }
 
@@ -770,7 +736,7 @@ inline void ${cls::result_sink_type}<void>::${fn::set_error}(${cls::error_type} 
 }
 
 inline ${typ::bool_type} ${cls::result_sink_type}<void>::await_ready() const noexcept {
-  return ${mem::state}.index() != 0;
+  return ${fn::alternative_index}(${mem::state}) != 0;
 }
 
 inline ${typ::bool_type} ${cls::result_sink_type}<void>::await_suspend(std::coroutine_handle<> handle) {
@@ -783,7 +749,7 @@ inline ${typ::bool_type} ${cls::result_sink_type}<void>::await_suspend(std::coro
 }
 
 inline void ${cls::result_sink_type}<void>::await_resume() const {
-  if (${mem::state}.index() == 2) throw ${mem::state}.template value<2>();
+  if (${fn::alternative_index}(${mem::state}) == 2) throw ${fn::alternative_value}<2>(${mem::state});
 }
 
 inline void ${cls::result_sink_type}<void>::${fn::resume_awaiter}() {
@@ -819,7 +785,7 @@ inline ${typ::size_type} ${cls::active_call_buffer_type}::size() const {
 inline ${typ::bool_type} ${cls::active_call_buffer_type}::insert(${cls::element_type} element) {
   for (${typ::size_type} i = 0; i < ${mem::slots}.size(); ++i) {
     if (${mem::slots}[i].${mem::correlation} == 0) {
-      ${mem::slots}[i] = ${fn::move}(element);
+      ${mem::slots}[i] = ${namespace}::${fn::move}(element);
       return true;
     }
   }
@@ -829,7 +795,7 @@ inline ${typ::bool_type} ${cls::active_call_buffer_type}::insert(${cls::element_
     element.${mem::source}.${fn::set_error}(${fn::make_error_no_pending_message_slot}());
     return false;
   }
-  ${mem::slots}.push_back(${fn::move}(element));
+  ${mem::slots}.push_back(${namespace}::${fn::move}(element));
   return true;
 }
 
@@ -841,22 +807,90 @@ inline ${cls::active_call_buffer_type}::${typ::iterator_type} ${cls::active_call
   return ${typ::iterator_type}{${mem::slots}.data() + ${mem::slots}.size()};
 }
 
+template <typename T>
+struct result_await_task {
+  struct promise_type {
+    result_await_task get_return_object() { return {}; }
+    std::suspend_never initial_suspend() noexcept { return {}; }
+    std::suspend_never final_suspend() noexcept { return {}; }
+    void return_void() {}
+    void unhandled_exception() {}
+  };
+};
+
+template <typename T>
+result_await_task<T> complete_awaitable(${cls::result_source_type}<T> source, auto awaitable) {
+  try {
+    if constexpr (std::is_void_v<T>) {
+      co_await ${namespace}::${fn::move}(awaitable);
+      source.${fn::set_value}();
+    } else {
+      source.${fn::set_value}(co_await ${namespace}::${fn::move}(awaitable));
+    }
+  } catch (${cls::error_type} err) {
+    source.${fn::set_error}(err);
+  } catch (...) {
+    source.${fn::set_error}(${fn::make_error_internal_error}());
+  }
+}
+
+template <typename T>
+${cls::native_async_type}<T>::${cls::native_async_type}(${cls::result_sink_type}<T> sink) : ${mem::sink}(${namespace}::${fn::move}(sink)) {}
+
+template <typename T>
+${cls::result_sink_type}<T> ${cls::native_async_type}<T>::${fn::release}() {
+  return ${namespace}::${fn::move}(${mem::sink});
+}
+
+template <typename T>
+${typ::bool_type} ${cls::native_async_type}<T>::await_ready() const noexcept {
+  return ${mem::sink}.await_ready();
+}
+
+template <typename T>
+${typ::bool_type} ${cls::native_async_type}<T>::await_suspend(std::coroutine_handle<> handle) {
+  return ${mem::sink}.await_suspend(handle);
+}
+
+template <typename T>
+T ${cls::native_async_type}<T>::await_resume() const {
+  return ${mem::sink}.await_resume();
+}
+
+inline ${cls::native_async_type}<void>::${cls::native_async_type}(${cls::result_sink_type}<void> sink) : ${mem::sink}(${namespace}::${fn::move}(sink)) {}
+
+inline ${cls::result_sink_type}<void> ${cls::native_async_type}<void>::${fn::release}() {
+  return ${namespace}::${fn::move}(${mem::sink});
+}
+
+inline ${typ::bool_type} ${cls::native_async_type}<void>::await_ready() const noexcept {
+  return ${mem::sink}.await_ready();
+}
+
+inline ${typ::bool_type} ${cls::native_async_type}<void>::await_suspend(std::coroutine_handle<> handle) {
+  return ${mem::sink}.await_suspend(handle);
+}
+
+inline void ${cls::native_async_type}<void>::await_resume() const {
+  ${mem::sink}.await_resume();
+}
+
+template <typename T>
+${cls::result_sink_type}<T> ${fn::native_async_to_result}(${cls::result_sink_type}<T> sink) {
+  return ${namespace}::${fn::move}(sink);
+}
+
+template <typename T>
+${cls::result_sink_type}<T> ${fn::native_async_to_result}(${cls::native_async_type}<T> async) {
+  return async.${fn::release}();
+}
+
+template <typename T, typename Awaitable>
+  requires(!std::is_same_v<std::remove_cvref_t<Awaitable>, ${cls::result_sink_type}<T>> && !std::is_same_v<std::remove_cvref_t<Awaitable>, ${cls::native_async_type}<T>>)
+${cls::result_sink_type}<T> ${fn::native_async_to_result}(Awaitable&& awaitable) {
+  auto parts = ${fn::make_result}<T>();
+  complete_awaitable<T>(${namespace}::${fn::move}(parts.${mem::source}), ${namespace}::${fn::forward}<Awaitable>(awaitable));
+  return ${namespace}::${fn::move}(parts.${mem::sink});
+}
+
 }  // namespace ${namespace}
-
-constexpr ${namespace}::${typ::size_type} std::hash<${namespace}::${typ::string_type}>::operator()(${namespace}::${typ::string_type} const& key) const noexcept {
-  ${namespace}::${typ::size_type} hash = 1469598103934665603ull;
-  for (${namespace}::${typ::size_type} i = 0; i < key.size(); ++i) {
-    hash ^= static_cast<${namespace}::${typ::u8_type}>(key.data()[i]);
-    hash *= 1099511628211ull;
-  }
-  return hash;
-}
-
-constexpr ${namespace}::${typ::size_type} std::hash<${namespace}::${typ::bytes_type}>::operator()(${namespace}::${typ::bytes_type} const& key) const noexcept {
-  ${namespace}::${typ::size_type} hash = 1469598103934665603ull;
-  for (${namespace}::${typ::size_type} i = 0; i < key.size(); ++i) {
-    hash ^= key.data()[i];
-    hash *= 1099511628211ull;
-  }
-  return hash;
-}

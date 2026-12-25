@@ -1,10 +1,10 @@
-import { AlternativeType, BytesType, makeErrorApiNotBound, makeErrorBufferBusy, makeResult, MapType, MessageBufferType, ResultSinkType, ResultSourceType, StringType, ListType } from "./client_config.js";
+import { AlternativeType, alternativeIndex, alternativeValue, makeAlternative, makeErrorApiNotBound, makeErrorBufferBusy, makeResult, MessageBufferType, NativeAsyncType, ResultSourceType, resultToNativeAsync } from "./client_config.js";
 import { Codec as ClientCodec } from "./client_codec.js";
 import { EnumType, StructType as ClientStruct } from "./client_types.js";
 import { Connector as ClientConnector } from "./client_connector.js";
 import { ClientHandlers } from "./client_handlers.js";
 import { OutboundApi as ClientOutbound } from "./client_outbound_api.js";
-import { makeResult as make_server_result, MessageBufferType as server_message_buffer_type, ResultSinkType as server_result_sink_type, ResultSourceType as server_result_source_type } from "./server_config.js";
+import { makeResult as make_server_result, MessageBufferType as server_message_buffer_type, NativeAsyncType as server_native_async_type, ResultSourceType as server_result_source_type, resultToNativeAsync as server_result_to_native_async } from "./server_config.js";
 import { Codec as ServerCodec } from "./server_codec.js";
 import { Connector as ServerConnector } from "./server_connector.js";
 import { ServerHandlers } from "./server_handlers.js";
@@ -12,21 +12,12 @@ import { OutboundApi as ServerOutbound } from "./server_outbound_api.js";
 
 let fails = 0;
 
-function sameText(value: StringType | null | undefined, text: string): boolean {
-  if (value === null || value === undefined) return false;
-  const raw = new TextEncoder().encode(text);
-  if (value.size() !== raw.length) return false;
-  const data = value.data();
-  for (let i = 0; i < raw.length; ++i) {
-    if (data[i] !== raw[i]) return false;
-  }
-  return true;
+function sameText(value: string | null | undefined, text: string): boolean {
+  return value === text;
 }
 
-function listTexts(value: { size(): number; [Symbol.iterator](): Iterator<StringType> }): number[][] {
-  const out: number[][] = [];
-  for (const item of value) out.push(Array.from(item.data()));
-  return out;
+function listTexts(value: string[]): string[] {
+  return value;
 }
 let clientConn: ClientConnector | null = null;
 let serverConn: ServerConnector | null = null;
@@ -69,22 +60,22 @@ function pushServerInbox(): void {
   if (n !== 0) serverInbox.splice(0, n);
 }
 
-function clientWrite(span: MessageBufferType.ConstViewType): ResultSinkType<number> {
+function clientWrite(span: MessageBufferType.ConstViewType): NativeAsyncType<number> {
   const parts = makeResult<number>();
   for (let i = 0; i < span.size(); ++i) serverInbox.push(span.get(i));
   clientWriteWait.pending = true;
   clientWriteWait.size = span.size();
   clientWriteWait.source = parts.source;
-  return parts.sink;
+  return resultToNativeAsync(parts.sink);
 }
 
-function serverWrite(span: server_message_buffer_type.ConstViewType): server_result_sink_type<number> {
+function serverWrite(span: server_message_buffer_type.ConstViewType): server_native_async_type<number> {
   const parts = make_server_result<number>();
   for (let i = 0; i < span.size(); ++i) clientInbox.push(span.get(i));
   serverWriteWait.pending = true;
   serverWriteWait.size = span.size();
   serverWriteWait.source = parts.source;
-  return parts.sink;
+  return server_result_to_native_async(parts.sink);
 }
 
 function resumeTransport(): void {
@@ -102,7 +93,7 @@ function resumeTransport(): void {
   pushServerInbox();
 }
 
-async function complete<T>(sink: ResultSinkType<T> | server_result_sink_type<T>): Promise<T | undefined> {
+async function complete<T>(sink: NativeAsyncType<T> | server_native_async_type<T>): Promise<T | undefined> {
   let settled = false;
   let value: T | undefined;
   let error: unknown;
@@ -131,7 +122,7 @@ async function complete<T>(sink: ResultSinkType<T> | server_result_sink_type<T>)
   return value;
 }
 
-async function expectError(sink: ResultSinkType<unknown> | server_result_sink_type<unknown>, expect: number, msg: string): Promise<void> {
+async function expectError(sink: NativeAsyncType<unknown> | server_native_async_type<unknown>, expect: number, msg: string): Promise<void> {
   try {
     await complete(sink);
   } catch (err) {
@@ -170,45 +161,50 @@ async function main(): Promise<void> {
   check((await complete(clientCalls.builtins.echoU16(9))) === 9, "echoU16");
 
   check(sameText(await complete(clientCalls.builtins.getString()), "hello"), "getString");
-  check(sameText(await complete(clientCalls.builtins.echoString(new StringType("wire"))), "wire"), "echoString");
+  check(sameText(await complete(clientCalls.builtins.echoString("wire")), "wire"), "echoString");
 
   const structValue = (await complete(clientCalls.userDefined.getStruct())) as ClientStruct | undefined;
   check(structValue !== undefined && sameText(structValue.text, "tok") && structValue.number === 99n, "getStruct");
 
-  const echoed = (await complete(clientCalls.userDefined.echoStruct(new ClientStruct(new StringType("echo"), 4n)))) as ClientStruct | undefined;
+  const echoed = (await complete(clientCalls.userDefined.echoStruct(new ClientStruct("echo", 4n)))) as ClientStruct | undefined;
   check(echoed !== undefined && sameText(echoed.text, "echo") && echoed.number === 4n, "echoStruct");
 
-  const alternative = (await complete(clientCalls.userDefined.getAlternative())) as { index(): number; value(i: number): unknown } | undefined;
-  check(alternative !== undefined && alternative.index() === 0 && alternative.value(0) instanceof ClientStruct, "getAlternative");
+  const alternative = (await complete(clientCalls.userDefined.getAlternative())) as AlternativeType | undefined;
+  check(alternative !== undefined && alternativeIndex(alternative) === 0 && alternativeValue(alternative, 0) instanceof ClientStruct, "getAlternative");
 
-  const echoedAlt = (await complete(clientCalls.userDefined.echoAlternative(new AlternativeType(1, new StringType("alt"))))) as { index(): number; value(i: number): StringType } | undefined;
-  check(echoedAlt !== undefined && echoedAlt.index() === 1 && sameText(echoedAlt.value(1), "alt"), "echoAlternative");
+  const echoedAlt = (await complete(clientCalls.userDefined.echoAlternative(makeAlternative(1, "alt")))) as AlternativeType | undefined;
+  check(echoedAlt !== undefined && alternativeIndex(echoedAlt) === 1 && sameText(alternativeValue(echoedAlt, 1) as string, "alt"), "echoAlternative");
 
-  const gotList = (await complete(clientCalls.userDefined.getList())) as { size(): number; [Symbol.iterator](): Iterator<StringType> } | undefined;
-  check(gotList !== undefined && gotList.size() === 2 && JSON.stringify(listTexts(gotList)) === JSON.stringify([[97], [98]]), "getList");
+  const gotList = (await complete(clientCalls.userDefined.getList())) as string[] | undefined;
+  check(gotList !== undefined && gotList.length === 2 && JSON.stringify(listTexts(gotList)) === JSON.stringify(["a", "b"]), "getList");
 
-  const echoedList = (await complete(clientCalls.userDefined.echoList(new ListType([new StringType("x"), new StringType("y")])))) as ListType<StringType> | undefined;
-  check(echoedList !== undefined && echoedList.size() === 2 && JSON.stringify(listTexts(echoedList)) === JSON.stringify([[120], [121]]), "echoList");
+  const echoedList = (await complete(clientCalls.userDefined.echoList(["x", "y"]))) as string[] | undefined;
+  check(echoedList !== undefined && echoedList.length === 2 && JSON.stringify(listTexts(echoedList)) === JSON.stringify(["x", "y"]), "echoList");
 
-  const gotBytes = (await complete(clientCalls.builtins.getBytes())) as BytesType | undefined;
-  check(gotBytes !== undefined && gotBytes.size() === 3 && gotBytes.data()[0] === 1 && gotBytes.data()[1] === 2 && gotBytes.data()[2] === 3, "getBytes");
+  const gotBytes = (await complete(clientCalls.builtins.getBytes())) as Uint8Array | undefined;
+  check(gotBytes !== undefined && gotBytes.length === 3 && gotBytes[0] === 1 && gotBytes[1] === 2 && gotBytes[2] === 3, "getBytes");
 
-  const echoedBytes = (await complete(clientCalls.builtins.echoBytes(new BytesType(new Uint8Array([9, 8]))))) as BytesType | undefined;
-  check(echoedBytes !== undefined && echoedBytes.size() === 2 && echoedBytes.data()[0] === 9 && echoedBytes.data()[1] === 8, "echoBytes");
+  const echoedBytes = (await complete(clientCalls.builtins.echoBytes(new Uint8Array([9, 8])))) as Uint8Array | undefined;
+  check(echoedBytes !== undefined && echoedBytes.length === 2 && echoedBytes[0] === 9 && echoedBytes[1] === 8, "echoBytes");
 
   check((await complete(clientCalls.userDefined.getEnum())) === EnumType.Alpha, "getEnum");
   check((await complete(clientCalls.userDefined.echoEnum(EnumType.Beta))) === EnumType.Beta, "echoEnum");
 
-  const mapped = (await complete(clientCalls.userDefined.getMap())) as MapType<StringType, number> | undefined;
-  check(mapped !== undefined && mapped.size() === 1 && sameText(mapped.begin().key(), "k") && mapped.begin().value() === 7, "getMap");
+  const mapped = (await complete(clientCalls.userDefined.getMap())) as Map<string, number> | undefined;
+  check(mapped !== undefined && mapped.size === 1 && mapped.get("k") === 7, "getMap");
 
-  const payload = new MapType<StringType, number>();
-  payload.insert(new StringType("m"), 4);
-  const echoedMap = (await complete(clientCalls.userDefined.echoMap(payload))) as MapType<StringType, number> | undefined;
-  check(echoedMap !== undefined && echoedMap.size() === 1 && sameText(echoedMap.begin().key(), "m") && echoedMap.begin().value() === 4, "echoMap");
+  const payload = new Map<string, number>([["m", 4]]);
+  const echoedMap = (await complete(clientCalls.userDefined.echoMap(payload))) as Map<string, number> | undefined;
+  check(echoedMap !== undefined && echoedMap.size === 1 && echoedMap.get("m") === 4, "echoMap");
 
-  const structs = (await complete(clientCalls.userDefined.getListStruct())) as ListType<ClientStruct> | undefined;
-  check(structs !== undefined && structs.size() === 1 && sameText(structs.begin().value().text, "t") && structs.begin().value().number === 3n, "getListStruct");
+  const gotSet = (await complete(clientCalls.userDefined.getSet())) as Set<string> | undefined;
+  check(gotSet !== undefined && gotSet.size === 2 && gotSet.has("a") && gotSet.has("b"), "getSet");
+
+  const echoedSet = (await complete(clientCalls.userDefined.echoSet(new Set(["x", "y"])))) as Set<string> | undefined;
+  check(echoedSet !== undefined && echoedSet.size === 2 && echoedSet.has("x") && echoedSet.has("y"), "echoSet");
+
+  const structs = (await complete(clientCalls.userDefined.getListStruct())) as ClientStruct[] | undefined;
+  check(structs !== undefined && structs.length === 1 && sameText(structs[0].text, "t") && structs[0].number === 3n, "getListStruct");
 
   check((await complete(serverCalls.builtins.getU16())) === 7, "server getU16");
   await complete(serverCalls.builtins.empty());

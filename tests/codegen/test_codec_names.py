@@ -7,13 +7,14 @@ from frpc.codegen.codec_names import (
     method_name,
     prefixed_type_key,
 )
-from frpc.ir.typespec import ListType, MapType, NamedType, PrimitiveType
+from frpc.ir.typespec import ListType, MapType, NamedType, PrimitiveType, SetType
 
 
 def test_prefixed_type_key_nests_containers():
     expr = MapType(PrimitiveType("string"), ListType(NamedType("enum_type")))
     assert prefixed_type_key(expr, "frpc") == "frpc_map_frpc_string_frpc_list_frpc_enum_type"
     assert prefixed_type_key(PrimitiveType("u16"), "rpc") == "rpc_u16"
+    assert prefixed_type_key(SetType(PrimitiveType("string")), "frpc") == "frpc_set_frpc_string"
 
 
 def test_method_name_does_not_double_prefix():

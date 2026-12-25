@@ -29,13 +29,14 @@ Builtin type strings:
 | kind | names |
 | --- | --- |
 | primitives | `bool`, `i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32`, `u64`, `f32`, `f64`, `string`, `bytes` |
-| containers | `list[T]`, `map[K, V]` |
+| containers | `list[T]`, `map[K, V]`, `set[T]` |
 
-`T` and `V` may be a builtin, a named type, or another container. Map keys are `string`, `bytes`, or an integer builtin. `void` is allowed only as `returns: void`. That call still waits for an empty reply.
+`T` and `V` may be a builtin, a named type, or another container. Map keys and set elements are `string`, `bytes`, or an integer builtin. A set is encoded as a count followed by that many elements. Element order is not significant. `void` is allowed only as `returns: void`. That call still waits for an empty reply.
 
 ```yaml
 list[i32]
 map[string, token]
+set[string]
 list[login_result]
 ```
 

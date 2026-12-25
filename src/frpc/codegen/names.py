@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from frpc.codegen.codestyle import format_ident
 from frpc.config import CodeStyle
 
-CONNECTOR_API_GLUE_FUNCTIONS: frozenset[str] = frozenset({"on_package", "attach"})
+CONNECTOR_API_GLUE_FUNCTIONS: frozenset[str] = frozenset({"on_package", "attach", "flush_replies"})
 
 
 @dataclass(frozen=True, slots=True)

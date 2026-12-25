@@ -4,6 +4,7 @@ from frpc.codegen.backends.cpp.idents import (
     func_name,
     glue_func,
     leaf_internal_receive,
+    leaf_internal_reply,
     leaf_internal_send,
     member_name,
     method_args,
@@ -23,17 +24,19 @@ from frpc.codegen.backends.cpp.layout import (
 )
 from frpc.codegen.backends.cpp.protocol import (
     emit_call_internal_body,
+    emit_inbound_flush,
     emit_inbound_on_package,
     emit_inbound_request_internal,
     emit_outbound_on_package,
     emit_outbound_response_internal,
 )
 from frpc.codegen.backends.cpp.ns import cfg_sym, qualify_name
-from frpc.codegen.backends.cpp.syms import cfg_cview, cfg_element, error_type
+from frpc.codegen.backends.cpp.syms import cfg_cview, cfg_element, error_type, qualified_cpp_type
 from frpc.codegen.common import has_errors, write_text
 from frpc.codegen.writer import Writer
 from frpc.config import CodeStyle, CppEndpointConfig
 from frpc.ir.model import Ir, NamespaceNode, RpcLeaf
+from frpc.ir.typespec import VoidType
 from frpc.ir.protocol import InboundProtocol, OutboundProtocol, build_inbound_protocol, build_outbound_protocol
 from frpc.issue import Issue
 
@@ -54,14 +57,14 @@ def _emit_call_forward(
     args = method_args(leaf, style)
     internal = leaf_internal_send(leaf, style, name_prefix)
     root_mem = member_name("root", style)
-    _, ret = call_method_signature(leaf, config_ns, type_ns, style)
+    to_native = cfg_sym("functions", "result_to_native_async", config_ns, style)
     impl_out.append(
         fn_def(
-            f"{ret} {qual}::{name}({params})",
-            [f"return {root_mem}.{internal}({args});"],
+            f"decltype(auto) {qual}::{name}({params})",
+            [f"return {to_native}({root_mem}.{internal}({args}));"],
         )
     )
-    return f"{ret} {name}({params});"
+    return f"decltype(auto) {name}({params});"
 
 
 def _emit_nested_class(
@@ -125,7 +128,7 @@ def _emit_nested_class(
 
     if is_root:
         if kind == "handler":
-            public_lines.append(f"constexpr virtual ~{class_name}() = default;")
+            public_lines.append(f"virtual ~{class_name}() = default;")
         if kind == "call":
             ctor_inits: list[str] = []
             for child_name in sorted(node.children):
@@ -224,12 +227,12 @@ def _emit_nested_class(
                 name = func_name(leaf.name, style)
                 args = method_args(leaf, style)
                 send = leaf_internal_send(leaf, style, name_prefix)
-                _, ret = call_method_signature(leaf, config_ns, type_ns, style)
-                public_lines.append(f"{ret} {name}({params});")
+                to_native = cfg_sym("functions", "result_to_native_async", config_ns, style)
+                public_lines.append(f"decltype(auto) {name}({params});")
                 impl_out.append(
                     fn_def(
-                        f"{ret} {qual}::{name}({params})",
-                        [f"return {send}({args});"],
+                        f"decltype(auto) {qual}::{name}({params})",
+                        [f"return {to_native}({send}({args}));"],
                     )
                 )
             else:
@@ -291,6 +294,12 @@ def _emit_nested_class(
                 leaf = proc.leaf
                 receive = leaf_internal_receive(leaf, style, name_prefix)
                 private_lines.append(f"{err_ty} {receive}({u16_t} correlation, {cspan}& buffer);")
+                if not leaf.oneway:
+                    reply = leaf_internal_reply(leaf, style, name_prefix)
+                    if leaf.returns is None or isinstance(leaf.returns, VoidType):
+                        private_lines.append(f"{cfg_sym('types', 'bool_type', config_ns, style)} {reply}({u16_t} correlation);")
+                    else:
+                        private_lines.append(f"{cfg_sym('types', 'bool_type', config_ns, style)} {reply}({u16_t} correlation, {qualified_cpp_type(leaf.returns, config_ns, type_ns, style)} const& reply);")
                 cpp_out.append(
                     emit_inbound_request_internal(
                         leaf,
@@ -304,6 +313,13 @@ def _emit_nested_class(
                         call_id=proc.call_id,
                     )
                 )
+            flush = glue_func("flush_replies", style, name_prefix)
+            private_lines.append(f"void {flush}();")
+            cpp_out.append(emit_inbound_flush(root_name=qual, style=style, name_prefix=name_prefix))
+            member_lines.append(f"struct {member_name('handler_pending', style)} {{ virtual ~{member_name('handler_pending', style)}() = default; }};")
+            member_lines.append(f"std::deque<std::unique_ptr<{member_name('handler_pending', style)}>> {member_name('pending_handlers', style)}{{}};")
+            member_lines.append(f"std::deque<std::function<{cfg_sym('types', 'bool_type', config_ns, style)}()>> {member_name('queued_replies', style)}{{}};")
+            member_lines.append(f"{cfg_sym('types', 'bool_type', config_ns, style)} {member_name('flushing_replies', style)} = false;")
         member_lines.append(f"{connector_ty}* {connector_mem} = nullptr;")
         if kind == "call":
             for child_name in sorted(node.children):
@@ -328,7 +344,61 @@ def _emit_nested_class(
     append_access_section(w, " private:", private_lines)
     w.line()
     w.line("};")
+    if kind == "handler":
+        w.line()
+        w.include(_emit_handler_mixin(node, class_name, config_ns=config_ns, type_ns=type_ns, style=style))
     return w.text().rstrip("\n")
+
+
+def _emit_handler_mixin(node: NamespaceNode, class_name: str, *, config_ns: str, type_ns: str, style: CodeStyle) -> str:
+    to_result = cfg_sym("functions", "native_async_to_result", config_ns, style)
+    sink = cfg_sym("classes", "result_sink_type", config_ns, style)
+    children = sorted(node.children)
+    w = Writer.c_family()
+    w.line("template <typename Derived>")
+    w.line(f"class {class_name}_native : public {class_name} {{")
+    with w.indent():
+        w.line("public:")
+        with w.indent():
+            inits = ["derived_(&derived)"]
+            for child_name in children:
+                getter = func_name(child_name, style)
+                inits.append(f"{member_name(child_name, style)}_native_(derived.{getter}())")
+            w.line(f"constexpr explicit {class_name}_native(Derived& derived) : {', '.join(inits)} {{}}")
+            for child_name in children:
+                child_cls = nested_class_part(child_name, style)
+                child_ref = nested_type_ref(child_cls, style, name=child_name)
+                getter = func_name(child_name, style)
+                mem = f"{member_name(child_name, style)}_native_"
+                w.line(f"constexpr {child_ref}& {getter}() override {{")
+                with w.indent():
+                    w.line(f"return {mem};")
+                w.line("}")
+            for leaf in node.leaves:
+                params = method_params(leaf, config_ns, type_ns, style)
+                args = method_args(leaf, style)
+                name = func_name(leaf.name, style)
+                if leaf.oneway or isinstance(leaf.returns, VoidType):
+                    value = "void"
+                else:
+                    assert leaf.returns is not None
+                    value = qualified_cpp_type(leaf.returns, config_ns, type_ns, style)
+                w.line(f"{sink}<{value}> {name}({params}) override {{")
+                with w.indent():
+                    w.line(f"return {to_result}<{value}>(derived_->{name}({args}));")
+                w.line("}")
+        w.line()
+        w.line("private:")
+        with w.indent():
+            w.line("Derived* derived_ = nullptr;")
+            for child_name in children:
+                child_cls = nested_class_part(child_name, style)
+                getter = func_name(child_name, style)
+                mem = f"{member_name(child_name, style)}_native_"
+                nested = f"{class_name}::{child_cls}_native<std::remove_cvref_t<decltype(std::declval<Derived&>().{getter}())>>"
+                w.line(f"{nested} {mem};")
+    w.line("};")
+    return w.text()
 
 
 def _call_child_init_suffix(node: NamespaceNode, style: CodeStyle, *, root_expr: str) -> str:
@@ -417,10 +487,11 @@ def _emit_api_pair(
         cpp_out=cpp_out,
         impl_out=impl_out,
     )
+    handler_includes = '#include <deque>\n#include <functional>\n#include <memory>\n#include <type_traits>\n#include <utility>\n' if kind == "handler" else ""
     header = f"""\
 #pragma once
 {GENERATED_BANNER}
-#include "{endpoint.types.import_path}"
+{handler_includes}#include "{endpoint.types.import_path}"
 #include "{endpoint.connector.import_path}"
 #include "{endpoint.codec.import_path}"
 

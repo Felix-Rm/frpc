@@ -13,6 +13,17 @@ void ${classname}::${fn::release_message_buffer}() {
   ${fn::release_buffer}();
 }
 
+void ${classname}::${fn::hold_inbound}() {
+  if (${mem::transmit_state} != ${typ::state}::${enm::idle}) return;
+  ${mem::transmit_state} = ${typ::state}::${enm::handling};
+}
+
+void ${classname}::${fn::release_inbound}() {
+  if (${mem::transmit_state} != ${typ::state}::${enm::handling}) return;
+  ${mem::transmit_state} = ${typ::state}::${enm::idle};
+  if (${mem::flush_replies}) ${mem::flush_replies}();
+}
+
 ${cfg::cls::error_type} ${classname}::${fn::flush_message_buffer}(${cfg::cls::message_buffer_type::view_type} remaining) {
   if (remaining.data() < ${mem::buffer}.data() || remaining.data() > ${mem::buffer}.data() + ${mem::buffer}.size()) {
     if (${mem::transmit_state} == ${typ::state}::${enm::call}) ${fn::complete_send_call}(${cfg::fn::make_error_internal_error}());
@@ -127,12 +138,13 @@ void ${classname}::${fn::start_write}() {
   if (${mem::frame}.empty()) {
     ${fn::complete_send_call}(${cfg::fn::make_error_ok}());
     ${fn::release_buffer}();
+    if (${mem::flush_replies}) ${mem::flush_replies}();
     return;
   }
   ${mem::transmit_state} = ${mem::transmit_state} == ${typ::state}::${enm::call} ? ${typ::state}::${enm::call_write} : ${typ::state}::${enm::reply_write};
-  ${mem::write_result} = ${mem::write}(${mem::frame});
-  ${mem::write_result}.${fn::on_error}({this, &${classname}::${fn::on_write_error}});
-  ${mem::write_result}.${fn::on_result}({this, &${classname}::${fn::on_write_result}});
+  ${mem::write_result} = ${cfg::fn::native_async_to_result}<${cfg::typ::size_type}>(${mem::write}(${mem::frame}));
+  ${mem::write_result}.${fn::on_error}(${cfg::fn::make_function}(*this, &${classname}::${fn::on_write_error}));
+  ${mem::write_result}.${fn::on_result}(${cfg::fn::make_function}(*this, &${classname}::${fn::on_write_result}));
 }
 
 void ${classname}::${fn::on_write_error}(${cfg::cls::error_type} err) {
@@ -172,6 +184,7 @@ void ${classname}::${fn::finish_write}(${cfg::cls::error_type} err, ${cfg::typ::
   if (err != ${cfg::fn::make_error_ok}()) {
     ${fn::complete_send_call}(err);
     ${fn::release_buffer}();
+    if (${mem::flush_replies}) ${mem::flush_replies}();
     return;
   }
   if (n > ${mem::frame}.size()) n = ${mem::frame}.size();
@@ -182,6 +195,7 @@ void ${classname}::${fn::finish_write}(${cfg::cls::error_type} err, ${cfg::typ::
   }
   ${fn::complete_send_call}(${cfg::fn::make_error_ok}());
   ${fn::release_buffer}();
+  if (${mem::flush_replies}) ${mem::flush_replies}();
 }
 
 void ${classname}::${fn::decode_incoming}() {
@@ -211,8 +225,8 @@ void ${classname}::${fn::decode_incoming}() {
     err = ${mem::on_inbound_package}(remaining);
   }
   (void)err;
-  if (${mem::transmit_state} != ${typ::state}::${enm::receiving}) return;
-  ${fn::release_buffer}();
+  if (${mem::transmit_state} == ${typ::state}::${enm::receiving}) ${fn::release_buffer}();
+  if (${mem::transmit_state} == ${typ::state}::${enm::idle} && ${mem::flush_replies}) ${mem::flush_replies}();
 }
 
 void ${classname}::${fn::expire_pending}() {

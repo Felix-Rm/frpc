@@ -23,6 +23,7 @@ from frpc.ir.typespec import (
     ListType,
     MapType,
     NamedType,
+    SetType,
     TypeExpr,
     TypeParseError,
     VoidType,
@@ -53,6 +54,8 @@ def _resolve_named_types(expr: TypeExpr, data_types: dict[str, DataTypeDef], ctx
         case MapType(key=k, value=v):
             _resolve_named_types(k, data_types, ctx)
             _resolve_named_types(v, data_types, ctx)
+        case SetType(element=e):
+            _resolve_named_types(e, data_types, ctx)
         case _:
             pass
 
@@ -69,6 +72,8 @@ def _type_refs(dt: DataTypeDef) -> list[str]:
             case MapType(key=k, value=v):
                 walk(k)
                 walk(v)
+            case SetType(element=el):
+                walk(el)
 
     match dt:
         case StructDef(fields=fields):

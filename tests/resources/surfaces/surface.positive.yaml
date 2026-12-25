@@ -955,3 +955,49 @@ api:
         args: { value: "map[string, list[enum_type]]" }
         returns: "map[string, list[enum_type]]"
         timeout: 1000
+      - name: set_set
+        from: client
+        to: server
+        args: { value: "set[string]" }
+        oneway: true
+      - name: set_set
+        from: server
+        to: client
+        args: { value: "set[string]" }
+        oneway: true
+      - name: set_set_reply
+        from: client
+        to: server
+        args: { value: "set[string]" }
+        returns: void
+        timeout: 1000
+      - name: set_set_reply
+        from: server
+        to: client
+        args: { value: "set[string]" }
+        returns: void
+        timeout: 1000
+      - name: get_set
+        from: client
+        to: server
+        args: {}
+        returns: "set[string]"
+        timeout: 1000
+      - name: get_set
+        from: server
+        to: client
+        args: {}
+        returns: "set[string]"
+        timeout: 1000
+      - name: echo_set
+        from: client
+        to: server
+        args: { value: "set[string]" }
+        returns: "set[string]"
+        timeout: 1000
+      - name: echo_set
+        from: server
+        to: client
+        args: { value: "set[string]" }
+        returns: "set[string]"
+        timeout: 1000

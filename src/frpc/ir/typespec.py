@@ -19,6 +19,7 @@ PRIMITIVES = frozenset(
 )
 
 MAP_KEYS = frozenset({"string", "bytes", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64"})
+SET_ELEMENTS = MAP_KEYS
 
 VOID = "void"
 
@@ -49,7 +50,12 @@ class MapType:
     value: TypeExpr
 
 
-type TypeExpr = PrimitiveType | NamedType | ListType | MapType | VoidType
+@dataclass(frozen=True, slots=True)
+class SetType:
+    element: TypeExpr
+
+
+type TypeExpr = PrimitiveType | NamedType | ListType | MapType | SetType | VoidType
 
 
 class TypeParseError(ValueError):
@@ -100,6 +106,15 @@ def parse_type(text: str, *, allow_void: bool = False) -> TypeExpr:
             raise TypeParseError(f"map key must be string, bytes, or integer builtin, got {parts[0]!r}")
         return MapType(key=key, value=value)
 
+    if s.startswith("set[") and s.endswith("]"):
+        inner = s[4:-1].strip()
+        if not inner:
+            raise TypeParseError("set[] requires an element type")
+        element = parse_type(inner, allow_void=False)
+        if not isinstance(element, PrimitiveType) or element.name not in SET_ELEMENTS:
+            raise TypeParseError(f"set element must be string, bytes, or integer builtin, got {inner!r}")
+        return SetType(element=element)
+
     if "[" in s or "]" in s:
         raise TypeParseError(f"invalid type expression: {s!r}")
 
@@ -119,5 +134,7 @@ def format_type(expr: TypeExpr) -> str:
             return f"list[{format_type(e)}]"
         case MapType(key=k, value=v):
             return f"map[{format_type(k)}, {format_type(v)}]"
+        case SetType(element=e):
+            return f"set[{format_type(e)}]"
         case _:
             raise TypeError(f"unknown type expr: {expr!r}")

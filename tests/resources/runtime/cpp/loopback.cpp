@@ -104,22 +104,22 @@ static void push_server_inbox() {
   if (n != 0) server_inbox.erase(server_inbox.begin(), server_inbox.begin() + static_cast<std::ptrdiff_t>(n));
 }
 
-static client::config::result_sink_type<client::config::size_type> client_write(client::config::message_buffer_type::const_view_type span) {
+static auto client_write(client::config::message_buffer_type::const_view_type span) {
   auto parts = client::config::make_result<client::config::size_type>();
   server_inbox.insert(server_inbox.end(), span.data(), span.data() + span.size());
   client_write_wait.pending = true;
   client_write_wait.size = span.size();
   client_write_wait.source = client::config::move(parts.source);
-  return client::config::move(parts.sink);
+  return client::config::result_to_native_async(client::config::move(parts.sink));
 }
 
-static server::config::result_sink_type<server::config::size_type> server_write(server::config::message_buffer_type::const_view_type span) {
+static auto server_write(server::config::message_buffer_type::const_view_type span) {
   auto parts = server::config::make_result<server::config::size_type>();
   client_inbox.insert(client_inbox.end(), span.data(), span.data() + span.size());
   server_write_wait.pending = true;
   server_write_wait.size = span.size();
   server_write_wait.source = server::config::move(parts.source);
-  return server::config::move(parts.sink);
+  return server::config::result_to_native_async(server::config::move(parts.sink));
 }
 
 static void resume_transport() {
@@ -158,13 +158,15 @@ static LoopTask run_loopback() {
   }
 
   client::outbound::outbound_api client_calls;
-  client_handlers client_in;
+  client_handlers client_impl;
+  client::inbound::inbound_api_native<client_handlers> client_in(client_impl);
   client::codec::codec client_codec;
   client::connector::connector client_connector(client_write, client_calls, client_in, client_codec);
   client_conn = &client_connector;
 
   server::outbound::outbound_api server_calls;
-  server_handlers server_in;
+  server_handlers server_impl;
+  server::inbound::inbound_api_native<server_handlers> server_in(server_impl);
   server::codec::codec server_codec;
   server::connector::connector server_connector(server_write, server_calls, server_in, server_codec);
   server_conn = &server_connector;
@@ -191,14 +193,14 @@ static LoopTask run_loopback() {
     auto result = client_calls.builtins().set_u16(77);
     co_await result;
     co_await YieldToPump{};
-    check(server_in.builtins_storage.last_u16 == 77, "set_u16");
+    check(server_impl.builtins_storage.last_u16 == 77, "set_u16");
   }
 
   {
     auto result = client_calls.builtins().set_u16_reply(55);
     co_await result;
     co_await YieldToPump{};
-    check(server_in.builtins_storage.last_u16 == 55, "set_u16_reply");
+    check(server_impl.builtins_storage.last_u16 == 55, "set_u16_reply");
   }
 
   {
@@ -235,7 +237,7 @@ static LoopTask run_loopback() {
 
   {
     auto result = client_calls.user_defined().get_alternative();
-    check((co_await result).index() == 0, "get_alternative");
+    check(client::config::alternative_index(co_await result) == 0, "get_alternative");
     co_await YieldToPump{};
   }
 
@@ -243,23 +245,21 @@ static LoopTask run_loopback() {
     auto result = client_calls.user_defined().echo_alternative(client::types::builtin_string{"alt"});
     auto value = co_await result;
     co_await YieldToPump{};
-    check(value.index() == 1 && value.template value<1>() == "alt", "echo_alternative");
+    check(client::config::alternative_index(value) == 1 && client::config::alternative_value<1>(value) == "alt", "echo_alternative");
   }
 
   {
     auto result = client_calls.user_defined().get_list();
     auto value = co_await result;
     co_await YieldToPump{};
-    auto it = value.begin();
-    check(value.size() == 2 && it.value() == "a" && (++it).value() == "b", "get_list");
+    check(value.size() == 2 && value[0] == "a" && value[1] == "b", "get_list");
   }
 
   {
     auto result = client_calls.user_defined().echo_list({"x", "y"});
     auto value = co_await result;
     co_await YieldToPump{};
-    auto it = value.begin();
-    check(value.size() == 2 && it.value() == "x" && (++it).value() == "y", "echo_list");
+    check(value.size() == 2 && value[0] == "x" && value[1] == "y", "echo_list");
   }
 
   {
@@ -292,24 +292,35 @@ static LoopTask run_loopback() {
     auto result = client_calls.user_defined().get_map();
     auto value = co_await result;
     co_await YieldToPump{};
-    auto it = value.begin();
-    check(value.size() == 1 && it.key() == "k" && it.value() == 7, "get_map");
+    check(value.size() == 1 && value.at("k") == 7, "get_map");
   }
 
   {
     auto result = client_calls.user_defined().echo_map({{"m", 4}});
     auto value = co_await result;
     co_await YieldToPump{};
-    auto it = value.begin();
-    check(value.size() == 1 && it.key() == "m" && it.value() == 4, "echo_map");
+    check(value.size() == 1 && value.at("m") == 4, "echo_map");
+  }
+
+  {
+    auto result = client_calls.user_defined().get_set();
+    auto value = co_await result;
+    co_await YieldToPump{};
+    check(value.size() == 2 && value.contains("a") && value.contains("b"), "get_set");
+  }
+
+  {
+    auto result = client_calls.user_defined().echo_set({"x", "y"});
+    auto value = co_await result;
+    co_await YieldToPump{};
+    check(value.size() == 2 && value.contains("x") && value.contains("y"), "echo_set");
   }
 
   {
     auto result = client_calls.user_defined().get_list_struct();
     auto value = co_await result;
     co_await YieldToPump{};
-    auto it = value.begin();
-    check(value.size() == 1 && it.value().text == "t" && it.value().number == 3, "get_list_struct");
+    check(value.size() == 1 && value[0].text == "t" && value[0].number == 3, "get_list_struct");
   }
 
   {

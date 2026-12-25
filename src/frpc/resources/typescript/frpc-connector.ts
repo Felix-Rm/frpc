@@ -1,4 +1,4 @@
-import { ${cls::active_call_buffer_type}, ${cls::error_type}, ${fn::make_error_buffer_busy}, ${fn::make_error_internal_error}, ${fn::make_error_invalid_call_id}, ${fn::make_error_no_pending_message_slot}, ${fn::make_error_ok}, ${fn::make_error_response_timeout}, ${cls::message_buffer_type}, ${fn::now_ms}, ${cls::result_sink_type} } from "./frpc-config.js";
+import { ${cls::active_call_buffer_type}, ${cls::error_type}, ${fn::make_error_buffer_busy}, ${fn::make_error_internal_error}, ${fn::make_error_invalid_call_id}, ${fn::make_error_no_pending_message_slot}, ${fn::make_error_ok}, ${fn::make_error_response_timeout}, ${cls::message_buffer_type}, ${fn::native_async_to_result}, ${fn::now_ms}, ${fn::result_to_native_async}, ${cls::result_sink_type} } from "./frpc-config.js";
 
 type PackageFn = (buffer: ${cls::message_buffer_type}.${cls::const_view_type}) => ${cls::error_type};
 
@@ -9,10 +9,11 @@ enum ${typ::state} {
   ${enm::call_write} = 3,
   ${enm::reply} = 4,
   ${enm::reply_write} = 5,
+  ${enm::handling} = 6,
 }
 
 export class ${classname} {
-  private _${mem::write}: (span: ${cls::message_buffer_type}.${cls::const_view_type}) => ${cls::result_sink_type}<number>;
+  private _${mem::write}: (span: ${cls::message_buffer_type}.${cls::const_view_type}) => ReturnType<typeof ${fn::result_to_native_async}<number>>;
   private _${mem::buffer} = new ${cls::message_buffer_type}();
   private _${mem::frame} = this._${mem::buffer}.view(0, 0);
   private _${mem::active_calls} = new ${cls::active_call_buffer_type}();
@@ -22,11 +23,13 @@ export class ${classname} {
   private _${mem::correlation_state} = 0x9e37;
   private _${mem::on_outbound_package}: PackageFn;
   private _${mem::on_inbound_package}: PackageFn;
+  private _${mem::flush_replies}: () => void;
 
-  constructor(write: (span: ${cls::message_buffer_type}.${cls::const_view_type}) => ${cls::result_sink_type}<number>, calls: { ${pfx::fn::attach}: (c: ${classname}) => void; ${pfx::fn::on_package}: PackageFn }, handlers: { ${pfx::fn::attach}: (c: ${classname}) => void; ${pfx::fn::on_package}: PackageFn }, codec: unknown) {
+  constructor(write: (span: ${cls::message_buffer_type}.${cls::const_view_type}) => ReturnType<typeof ${fn::result_to_native_async}<number>>, calls: { ${pfx::fn::attach}: (c: ${classname}) => void; ${pfx::fn::on_package}: PackageFn }, handlers: { ${pfx::fn::attach}: (c: ${classname}) => void; ${pfx::fn::on_package}: PackageFn; ${pfx::fn::flush_replies}: () => void }, codec: unknown) {
     this._${mem::write} = write;
     this._${mem::on_outbound_package} = (buffer) => calls.${pfx::fn::on_package}(buffer);
     this._${mem::on_inbound_package} = (buffer) => handlers.${pfx::fn::on_package}(buffer);
+    this._${mem::flush_replies} = () => handlers.${pfx::fn::flush_replies}();
     void codec;
     calls.${pfx::fn::attach}(this);
     handlers.${pfx::fn::attach}(this);
@@ -41,6 +44,17 @@ export class ${classname} {
   ${fn::release_message_buffer}(): void {
     if (this._${mem::transmit_state} !== ${typ::state}.${enm::receiving}) return;
     this._${fn::release_buffer}();
+  }
+
+  ${fn::hold_inbound}(): void {
+    if (this._${mem::transmit_state} !== ${typ::state}.${enm::idle}) return;
+    this._${mem::transmit_state} = ${typ::state}.${enm::handling};
+  }
+
+  ${fn::release_inbound}(): void {
+    if (this._${mem::transmit_state} !== ${typ::state}.${enm::handling}) return;
+    this._${mem::transmit_state} = ${typ::state}.${enm::idle};
+    this._${mem::flush_replies}();
   }
 
   ${fn::flush_message_buffer}(remaining: ${cls::message_buffer_type}.${cls::view_type}, source: any = null, correlation: number = 0, timeout_ms: number = 0): ${cls::error_type} | null {
@@ -153,10 +167,11 @@ export class ${classname} {
     if (this._${mem::frame}.empty()) {
       this._${fn::complete_send_call}(${fn::make_error_ok}());
       this._${fn::release_buffer}();
+      this._${mem::flush_replies}();
       return;
     }
     this._${mem::transmit_state} = this._${mem::transmit_state} === ${typ::state}.${enm::call} ? ${typ::state}.${enm::call_write} : ${typ::state}.${enm::reply_write};
-    this._${mem::write_result} = this._${mem::write}(new ${cls::message_buffer_type}.${cls::const_view_type}(this._${mem::frame}));
+    this._${mem::write_result} = ${fn::native_async_to_result}<number>(this._${mem::write}(new ${cls::message_buffer_type}.${cls::const_view_type}(this._${mem::frame})));
     this._${mem::write_result}.${fn::on_error}((err) => {
       this._${fn::finish_write}(err, 0);
     });
@@ -195,6 +210,7 @@ export class ${classname} {
     if (err !== ${fn::make_error_ok}()) {
       this._${fn::complete_send_call}(err);
       this._${fn::release_buffer}();
+      this._${mem::flush_replies}();
       return;
     }
     if (n > this._${mem::frame}.size()) n = this._${mem::frame}.size();
@@ -205,6 +221,7 @@ export class ${classname} {
     }
     this._${fn::complete_send_call}(${fn::make_error_ok}());
     this._${fn::release_buffer}();
+    this._${mem::flush_replies}();
   }
 
   private _${fn::decode_incoming}(): void {
@@ -231,8 +248,8 @@ export class ${classname} {
       err = this._${mem::on_inbound_package}(remaining);
     }
     void err;
-    if (this._${mem::transmit_state} !== ${typ::state}.${enm::receiving}) return;
-    this._${fn::release_buffer}();
+    if (this._${mem::transmit_state} === ${typ::state}.${enm::receiving}) this._${fn::release_buffer}();
+    if (this._${mem::transmit_state} === ${typ::state}.${enm::idle}) this._${mem::flush_replies}();
   }
 
   private _${fn::expire_pending}(): void {

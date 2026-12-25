@@ -5,6 +5,7 @@ from frpc.codegen.backends.cpp.idents import (
     getter_chain,
     glue_func,
     leaf_internal_receive,
+    leaf_internal_reply,
     leaf_internal_send,
     member_name,
     method_args,
@@ -206,6 +207,21 @@ def emit_outbound_on_package(
     return w.text().rstrip("\n")
 
 
+def emit_inbound_flush(*, root_name: str, style: CodeStyle, name_prefix: str) -> str:
+    flush = glue_func("flush_replies", style, name_prefix)
+    queued = member_name("queued_replies", style)
+    flushing = member_name("flushing_replies", style)
+    w = Writer.c_family()
+    with w.block(f"void {root_name}::{flush}() {{", "}"):
+        w.line(f"if ({flushing}) return;")
+        w.line(f"{flushing} = true;")
+        with w.block("while (!" + queued + ".empty()) {", "}"):
+            w.line(f"if (!{queued}.front()()) break;")
+            w.line(f"{queued}.pop_front();")
+        w.line(f"{flushing} = false;")
+    return w.text().rstrip("\n")
+
+
 def emit_inbound_request_internal(
     leaf: RpcLeaf,
     *,
@@ -239,6 +255,17 @@ def emit_inbound_request_internal(
 
     needs_reply = not leaf.oneway
     void_reply = isinstance(leaf.returns, VoidType)
+    reply = leaf_internal_reply(leaf, style, name_prefix)
+    hold = names.connector_fn("hold_inbound")
+    release_hold = names.connector_fn("release_inbound")
+    flush_replies = glue_func("flush_replies", style, name_prefix)
+    pending = member_name("pending_handlers", style)
+    queued = member_name("queued_replies", style)
+    pending_ty = member_name("handler_pending", style)
+    move_fn = cfg_sym("functions", "move", config_ns, style)
+    sink_ty = cfg_sym("classes", "result_sink_type", config_ns, style)
+    bool_ty = cfg_sym("types", "bool_type", config_ns, style)
+    value_ty = "void" if void_reply or leaf.returns is None else qualified_cpp_type(leaf.returns, config_ns, type_ns, style)
     w = Writer.c_family()
     with w.block(
         f"{err_ty} {root_name}::{receive}({u16_t} correlation, {cspan}& buffer) {{",
@@ -257,46 +284,120 @@ def emit_inbound_request_internal(
             w.line(f"{ty} {arg}{{}};")
             w.line(f"if (auto err = {decode}; err != {ok}) return err;")
         args = method_args(leaf, style)
-        if not needs_reply:
-            if leaf.args:
-                w.line()
-            w.line(f"{dispatch}({args});")
-            w.line(f"{conn}->{release}();")
-            w.line(f"return {ok};")
-        else:
-            if leaf.args:
-                w.line()
-            if void_reply:
-                w.line(f"{dispatch}({args});")
+        if leaf.args:
+            w.line()
+        to_result = cfg_sym("functions", "native_async_to_result", config_ns, style)
+        w.line(f"auto sink = {to_result}<{value_ty}>({dispatch}({args}));")
+        w.line(f"{conn}->{release}();")
+        w.line(f"{bool_ty} done = false;")
+        with w.block(f"struct pending_handler : {pending_ty} {{", "};"):
+            w.line(f"{root_name}* self = nullptr;")
+            w.line(f"{u16_t} correlation = 0;")
+            w.line(f"{sink_ty}<{value_ty}> sink;")
+            w.line(f"{bool_ty} finished = false;")
+            w.line(f"{bool_ty} held = false;")
+            w.line(f"{bool_ty}* done = nullptr;")
+            w.line("void drop() {")
+            with w.indent():
+                w.line(f"auto& items = self->{pending};")
+                w.line("for (auto it = items.begin(); it != items.end(); ++it) {")
+                with w.indent():
+                    w.line("if (it->get() == this) { items.erase(it); return; }")
+                w.line("}")
+            w.line("}")
+            if needs_reply and not void_reply:
+                w.line(f"void on_value({value_ty} const& value) {{")
+                with w.indent():
+                    w.line("if (finished) return;")
+                    w.line("finished = true;")
+                    w.line("if (done != nullptr) *done = true;")
+                    w.line(f"auto* owner = self;")
+                    w.line(f"auto corr = correlation;")
+                    w.line(f"auto copied = value;")
+                    w.line(f"owner->{queued}.push_back([owner, corr, copied]() {{ return owner->{reply}(corr, copied); }});")
+                    w.line("drop();")
+                    w.line(f"owner->{flush_replies}();")
+                w.line("}")
+            elif needs_reply:
+                w.line("void on_value() {")
+                with w.indent():
+                    w.line("if (finished) return;")
+                    w.line("finished = true;")
+                    w.line("if (done != nullptr) *done = true;")
+                    w.line("auto* owner = self;")
+                    w.line("auto corr = correlation;")
+                    w.line(f"owner->{queued}.push_back([owner, corr]() {{ return owner->{reply}(corr); }});")
+                    w.line("drop();")
+                    w.line(f"owner->{flush_replies}();")
+                w.line("}")
             else:
-                assert leaf.returns is not None
-                w.line(f"auto reply = {dispatch}({args});")
-            w.line()
-            w.line(f"{conn}->{release}();")
-            w.line(f"auto* prepared = {conn}->{prepare}();")
-            w.line(f"if (prepared == nullptr) return {make_error('buffer_busy', config_ns, style)};")
-            w.line("auto& message_buffer = *prepared;")
-            w.line("auto body_probe = message_buffer.view(message_buffer.size(), 0);")
-            w.line(f"if (auto err = {check_encode_expr(PrimitiveType('u16'), 'message_buffer', 'body_probe', 'correlation', codec, name_prefix)}; err != {ok}) return err;")
-            w.line(f"if (auto err = {check_encode_expr(PrimitiveType(call_id_ty), 'message_buffer', 'body_probe', call_id_lit, codec, name_prefix)}; err != {ok}) return err;")
-            if not void_reply:
-                assert leaf.returns is not None
-                w.line(f"if (auto err = {check_encode_expr(leaf.returns, 'message_buffer', 'body_probe', 'reply', codec, name_prefix)}; err != {ok}) return err;")
-            w.line()
-            w.line(f"{size_t} const body_len = message_buffer.size();")
-            w.line("auto size_probe = message_buffer.view(message_buffer.size(), 0);")
-            w.line(f"if (auto err = {check_encode_expr(PrimitiveType('size'), 'message_buffer', 'size_probe', 'body_len', codec, name_prefix)}; err != {ok}) return err;")
-            w.line()
-            w.line("auto out_buffer = message_buffer.view(0, message_buffer.size());")
-            w.line(f"{encode_expr(PrimitiveType('size'), 'out_buffer', 'body_len', codec, name_prefix)};")
-            w.line(f"{encode_expr(PrimitiveType('u16'), 'out_buffer', 'correlation', codec, name_prefix)};")
-            w.line(f"{encode_expr(PrimitiveType(call_id_ty), 'out_buffer', call_id_lit, codec, name_prefix)};")
-            if not void_reply:
-                assert leaf.returns is not None
-                w.line(f"{encode_expr(leaf.returns, 'out_buffer', 'reply', codec, name_prefix)};")
-            w.line()
-            w.line(f"if (auto err = {conn}->{flush}(out_buffer); err != {ok}) return err;")
-            w.line(f"return {ok};")
+                w.line("void on_value() { finish(); }")
+                w.line("void finish() {")
+                with w.indent():
+                    w.line("if (finished) return;")
+                    w.line("finished = true;")
+                    w.line("if (done != nullptr) *done = true;")
+                    w.line("auto* owner = self;")
+                    w.line("bool resume = held;")
+                    w.line("drop();")
+                    w.line(f"if (resume) owner->{conn}->{release_hold}();")
+                w.line("}")
+            w.line(f"void on_error({error_type(config_ns, style)}) {{")
+            with w.indent():
+                w.line("if (finished) return;")
+                w.line("finished = true;")
+                w.line("if (done != nullptr) *done = true;")
+                w.line("auto* owner = self;")
+                if needs_reply:
+                    w.line("(void)owner;")
+                    w.line("drop();")
+                else:
+                    w.line("bool resume = held;")
+                    w.line("drop();")
+                    w.line(f"if (resume) owner->{conn}->{release_hold}();")
+            w.line("}")
+        w.line("auto node = std::make_unique<pending_handler>();")
+        w.line("node->self = this;")
+        w.line("node->correlation = correlation;")
+        w.line(f"node->sink = {move_fn}(sink);")
+        w.line("node->done = &done;")
+        w.line("auto* observed = node.get();")
+        w.line(f"{pending}.push_back({move_fn}(node));")
+        make_fn = cfg_sym("functions", "make_function", config_ns, style)
+        w.line(f"observed->sink.{names.connector_fn('on_result')}({make_fn}(*observed, &pending_handler::on_value));")
+        w.line(f"observed->sink.{names.connector_fn('on_error')}({make_fn}(*observed, &pending_handler::on_error));")
+        w.line("if (!done) observed->done = nullptr;")
+        if not needs_reply:
+            with w.block("if (!done) {", "}"):
+                w.line("observed->held = true;")
+                w.line(f"{conn}->{hold}();")
+        w.line(f"return {ok};")
+    if not needs_reply:
+        return w.text().rstrip("\n")
+    w.line()
+    reply_params = f"{u16_t} correlation" if void_reply else f"{u16_t} correlation, {value_ty} const& reply"
+    with w.block(f"{bool_ty} {root_name}::{reply}({reply_params}) {{", "}"):
+        w.line(f"auto* prepared = {conn}->{prepare}();")
+        w.line("if (prepared == nullptr) return false;")
+        w.line("auto& message_buffer = *prepared;")
+        w.line("auto body_probe = message_buffer.view(message_buffer.size(), 0);")
+        w.line(f"if (auto err = {check_encode_expr(PrimitiveType('u16'), 'message_buffer', 'body_probe', 'correlation', codec, name_prefix)}; err != {ok}) return true;")
+        w.line(f"if (auto err = {check_encode_expr(PrimitiveType(call_id_ty), 'message_buffer', 'body_probe', call_id_lit, codec, name_prefix)}; err != {ok}) return true;")
+        if not void_reply:
+            assert leaf.returns is not None
+            w.line(f"if (auto err = {check_encode_expr(leaf.returns, 'message_buffer', 'body_probe', 'reply', codec, name_prefix)}; err != {ok}) return true;")
+        w.line(f"{size_t} const body_len = message_buffer.size();")
+        w.line("auto size_probe = message_buffer.view(message_buffer.size(), 0);")
+        w.line(f"if (auto err = {check_encode_expr(PrimitiveType('size'), 'message_buffer', 'size_probe', 'body_len', codec, name_prefix)}; err != {ok}) return true;")
+        w.line("auto out_buffer = message_buffer.view(0, message_buffer.size());")
+        w.line(f"{encode_expr(PrimitiveType('size'), 'out_buffer', 'body_len', codec, name_prefix)};")
+        w.line(f"{encode_expr(PrimitiveType('u16'), 'out_buffer', 'correlation', codec, name_prefix)};")
+        w.line(f"{encode_expr(PrimitiveType(call_id_ty), 'out_buffer', call_id_lit, codec, name_prefix)};")
+        if not void_reply:
+            assert leaf.returns is not None
+            w.line(f"{encode_expr(leaf.returns, 'out_buffer', 'reply', codec, name_prefix)};")
+        w.line(f"{conn}->{flush}(out_buffer);")
+        w.line("return true;")
     return w.text().rstrip("\n")
 
 

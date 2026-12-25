@@ -4,6 +4,7 @@ from frpc.ir.typespec import (
     ListType,
     MapType,
     NamedType,
+    SetType,
     PrimitiveType,
     TypeParseError,
     VoidType,
@@ -21,6 +22,8 @@ def test_list_and_map():
     assert parse_type("list[i32]") == ListType(PrimitiveType("i32"))
     assert parse_type("map[string, token]") == MapType(PrimitiveType("string"), NamedType("token"))
     assert parse_type("list[map[u8, string]]") == ListType(MapType(PrimitiveType("u8"), PrimitiveType("string")))
+    assert parse_type("set[string]") == SetType(PrimitiveType("string"))
+    assert parse_type("list[set[i32]]") == ListType(SetType(PrimitiveType("i32")))
 
 
 def test_void_only_when_allowed():
@@ -34,9 +37,17 @@ def test_bad_map_key():
         parse_type("map[token, i32]")
 
 
+def test_bad_set_element():
+    with pytest.raises(TypeParseError, match="set element"):
+        parse_type("set[token]")
+    with pytest.raises(TypeParseError, match="set\\[\\] requires"):
+        parse_type("set[]")
+
+
 def test_format_roundtrip_shape():
     expr = parse_type("list[map[string, i64]]")
     assert format_type(expr) == "list[map[string, i64]]"
+    assert format_type(parse_type("set[bytes]")) == "set[bytes]"
 
 
 def test_named_type_lowercases():

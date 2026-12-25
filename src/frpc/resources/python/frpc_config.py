@@ -2,6 +2,7 @@ from collections.abc import Callable, Generator
 from enum import IntEnum
 from typing import Any, Self
 import asyncio
+import inspect
 import time
 
 # Codec types
@@ -21,189 +22,187 @@ type ${typ::f64_type} = float
 type ${typ::size_type} = int
 
 
-class ${typ::string_type}:
-    def __init__(self, text: str | ${typ::string_type} = "") -> None:
-        if isinstance(text, ${typ::string_type}):
-            self._${mem::data} = bytearray(text._${mem::data})
-        else:
-            self._${mem::data} = bytearray(text.encode("utf-8"))
-
-    def size(self) -> int:
-        return len(self._${mem::data})
-
-    def __len__(self) -> int:
-        return len(self._${mem::data})
-
-    def data(self) -> memoryview:
-        return memoryview(self._${mem::data})
-
-    def reserve(self, n: int) -> bool:
-        del n
-        return True
-
-    def resize(self, n: int) -> bool:
-        if n > len(self._${mem::data}):
-            self._${mem::data}.extend(b"\x00" * (n - len(self._${mem::data})))
-        else:
-            del self._${mem::data}[n:]
-        return True
-
-    def __eq__(self, other: object) -> bool:
-        if isinstance(other, ${typ::string_type}):
-            return self._${mem::data} == other._${mem::data}
-        return NotImplemented
-
-    def __hash__(self) -> int:
-        return hash(bytes(self._${mem::data}))
+type ${typ::string_type} = str
+type ${typ::bytes_type} = bytes
+${typ::list_type} = list
+${typ::map_type} = dict
+${typ::set_type} = set
 
 
-class ${typ::bytes_type}:
-    def __init__(self, data: bytes | bytearray | ${typ::bytes_type} = b"") -> None:
-        if isinstance(data, ${typ::bytes_type}):
-            self._${mem::data} = bytearray(data._${mem::data})
-        else:
-            self._${mem::data} = bytearray(data)
-
-    def size(self) -> int:
-        return len(self._${mem::data})
-
-    def __len__(self) -> int:
-        return len(self._${mem::data})
-
-    def data(self) -> memoryview:
-        return memoryview(self._${mem::data})
-
-    def reserve(self, n: int) -> bool:
-        del n
-        return True
-
-    def resize(self, n: int) -> bool:
-        if n > len(self._${mem::data}):
-            self._${mem::data}.extend(b"\x00" * (n - len(self._${mem::data})))
-        else:
-            del self._${mem::data}[n:]
-        return True
-
-    def __eq__(self, other: object) -> bool:
-        if isinstance(other, ${typ::bytes_type}):
-            return self._${mem::data} == other._${mem::data}
-        return NotImplemented
-
-    def __hash__(self) -> int:
-        return hash(bytes(self._${mem::data}))
+def ${fn::string_size}(self: ${typ::string_type}) -> int:
+    return len(self.encode("utf-8"))
 
 
-class _list_iterator_type[T]:
-    def __init__(self, items: list[T], index: int) -> None:
-        self._${mem::items} = items
-        self._${mem::index} = index
-
-    def value(self) -> T:
-        return self._${mem::items}[self._${mem::index}]
-
-    def __iter__(self) -> Self:
-        return self
-
-    def __next__(self) -> Self:
-        self._${mem::index} += 1
-        if self._${mem::index} >= len(self._${mem::items}):
-            raise StopIteration
-        return self
+def ${fn::string_data}(self: ${typ::string_type}) -> bytes:
+    return self.encode("utf-8")
 
 
-class ${typ::list_type}[T]:
-    ${typ::iterator_type} = _list_iterator_type
-
-    def __init__(self, items: list[T] | None = None) -> None:
-        self._${mem::items}: list[T] = list(items) if items is not None else []
-
-    def size(self) -> int:
-        return len(self._${mem::items})
-
-    def __len__(self) -> int:
-        return len(self._${mem::items})
-
-    def begin(self) -> _list_iterator_type[T]:
-        return _list_iterator_type(self._${mem::items}, 0)
-
-    def end(self) -> _list_iterator_type[T]:
-        return _list_iterator_type(self._${mem::items}, len(self._${mem::items}))
-
-    def __iter__(self):
-        return iter(self._${mem::items})
-
-    def push_back(self, value: T) -> None:
-        self._${mem::items}.append(value)
-
-    def reserve(self, n: int) -> bool:
-        del n
-        return True
-
-    def clear(self) -> None:
-        self._${mem::items}.clear()
+def ${fn::string_reserve}(self: ${typ::string_type}, n: int) -> bool:
+    del self, n
+    return True
 
 
-class _map_iterator_type[K, V]:
-    def __init__(self, items: list[tuple[K, V]], index: int) -> None:
-        self._${mem::items} = items
-        self._${mem::index} = index
-
-    def key(self) -> K:
-        return self._${mem::items}[self._${mem::index}][0]
-
-    def value(self) -> V:
-        return self._${mem::items}[self._${mem::index}][1]
-
-    def __iter__(self) -> Self:
-        return self
-
-    def __next__(self) -> Self:
-        self._${mem::index} += 1
-        if self._${mem::index} >= len(self._${mem::items}):
-            raise StopIteration
-        return self
+def ${fn::string_resize}(self: ${typ::string_type}, n: int) -> bool:
+    del self, n
+    return False
 
 
-class ${typ::map_type}[K, V]:
-    ${typ::iterator_type} = _map_iterator_type
-
-    def __init__(self) -> None:
-        self._${mem::items}: dict[K, V] = {}
-
-    def size(self) -> int:
-        return len(self._${mem::items})
-
-    def __len__(self) -> int:
-        return len(self._${mem::items})
-
-    def begin(self) -> _map_iterator_type[K, V]:
-        return _map_iterator_type(list(self._${mem::items}.items()), 0)
-
-    def end(self) -> _map_iterator_type[K, V]:
-        items = list(self._${mem::items}.items())
-        return _map_iterator_type(items, len(items))
-
-    def __iter__(self) -> _map_iterator_type[K, V]:
-        return _map_iterator_type(list(self._${mem::items}.items()), -1)
-
-    def insert(self, key: K, value: V) -> None:
-        self._${mem::items}[key] = value
-
-    def clear(self) -> None:
-        self._${mem::items}.clear()
+def ${fn::bytes_size}(self: ${typ::bytes_type}) -> int:
+    return len(self)
 
 
-class ${typ::alternative_type}:
-    def __init__(self, index: int = 0, value: object | None = None) -> None:
-        self._${mem::index} = index
-        self._${mem::value} = value
+def ${fn::bytes_data}(self: ${typ::bytes_type}) -> bytes:
+    return self
 
-    def index(self) -> int:
-        return self._${mem::index}
 
-    def value(self, i: int) -> Any:
-        del i
-        return self._${mem::value}
+def ${fn::bytes_reserve}(self: ${typ::bytes_type}, n: int) -> bool:
+    del self, n
+    return True
+
+
+def ${fn::bytes_resize}(self: ${typ::bytes_type}, n: int) -> bool:
+    del self, n
+    return False
+
+
+def ${fn::list_size}(self: list) -> int:
+    return len(self)
+
+
+class _list_cursor:
+    def __init__(self, items: list, index: int) -> None:
+        self.items = items
+        self.index = index
+
+
+def ${fn::list_begin}(self: list) -> _list_cursor:
+    return _list_cursor(self, 0)
+
+
+def ${fn::list_end}(self: list) -> _list_cursor:
+    return _list_cursor(self, len(self))
+
+
+def ${fn::list_push_back}(self: list, value: object) -> None:
+    self.append(value)
+
+
+def ${fn::list_reserve}(self: list, n: int) -> bool:
+    del self, n
+    return True
+
+
+def ${fn::list_clear}(self: list) -> None:
+    self.clear()
+
+
+def ${fn::list_iterator_value}(self: _list_cursor) -> object:
+    return self.items[self.index]
+
+
+def ${fn::list_iterator_next}(self: _list_cursor) -> _list_cursor:
+    return _list_cursor(self.items, self.index + 1)
+
+
+def ${fn::list_iterator_ne}(self: _list_cursor, other: _list_cursor) -> bool:
+    return self.index != other.index
+
+
+def ${fn::map_size}(self: dict) -> int:
+    return len(self)
+
+
+class _map_cursor:
+    def __init__(self, items: list, index: int) -> None:
+        self.items = items
+        self.index = index
+
+
+def ${fn::map_begin}(self: dict) -> _map_cursor:
+    return _map_cursor(list(self.items()), 0)
+
+
+def ${fn::map_end}(self: dict) -> _map_cursor:
+    items = list(self.items())
+    return _map_cursor(items, len(items))
+
+
+def ${fn::map_insert}(self: dict, key: object, value: object) -> None:
+    self[key] = value
+
+
+def ${fn::map_clear}(self: dict) -> None:
+    self.clear()
+
+
+def ${fn::map_iterator_key}(self: _map_cursor) -> object:
+    return self.items[self.index][0]
+
+
+def ${fn::map_iterator_value}(self: _map_cursor) -> object:
+    return self.items[self.index][1]
+
+
+def ${fn::map_iterator_next}(self: _map_cursor) -> _map_cursor:
+    return _map_cursor(self.items, self.index + 1)
+
+
+def ${fn::map_iterator_ne}(self: _map_cursor, other: _map_cursor) -> bool:
+    return self.index != other.index
+
+
+def ${fn::set_size}(self: set) -> int:
+    return len(self)
+
+
+def ${fn::set_begin}(self: set) -> _list_cursor:
+    return _list_cursor(list(self), 0)
+
+
+def ${fn::set_end}(self: set) -> _list_cursor:
+    items = list(self)
+    return _list_cursor(items, len(items))
+
+
+def ${fn::set_insert}(self: set, value: object) -> None:
+    self.add(value)
+
+
+def ${fn::set_reserve}(self: set, n: int) -> bool:
+    del self, n
+    return True
+
+
+def ${fn::set_clear}(self: set) -> None:
+    self.clear()
+
+
+def ${fn::set_iterator_value}(self: _list_cursor) -> object:
+    return self.items[self.index]
+
+
+def ${fn::set_iterator_next}(self: _list_cursor) -> _list_cursor:
+    return _list_cursor(self.items, self.index + 1)
+
+
+def ${fn::set_iterator_ne}(self: _list_cursor, other: _list_cursor) -> bool:
+    return self.index != other.index
+
+
+${typ::alternative_type} = tuple
+
+
+def ${fn::make_alternative}(index: int, value: object) -> ${typ::alternative_type}:
+    return (index, value)
+
+
+def ${fn::alternative_index}(self: ${typ::alternative_type}) -> int:
+    return self[0]
+
+
+def ${fn::alternative_value}(self: ${typ::alternative_type}, i: int) -> Any:
+    del i
+    return self[1]
 
 
 # Error
@@ -455,16 +454,6 @@ class ${cls::result_sink_type}[T]:
         self._${mem::ok} = False
         self._${mem::value}: T | None = None
         self._${mem::err}: ${cls::error_type} | None = None
-        self._${mem::waiters}: list[asyncio.Future[T | None]] = []
-
-    def __await__(self) -> Generator[Any, None, T | None]:
-        if not self._${mem::ready}:
-            waiter = asyncio.get_running_loop().create_future()
-            self._${mem::waiters}.append(waiter)
-            yield from waiter.__await__()
-        if self._${mem::err} is not None:
-            raise ${cls::result_error}(self._${mem::err})
-        return self._${mem::value}
 
     def ${fn::on_result}(self, fn: Callable[..., None]) -> None:
         self._${mem::on_result} = fn
@@ -490,7 +479,6 @@ class ${cls::result_sink_type}[T]:
                 self._${mem::on_result}()
             else:
                 self._${mem::on_result}(value)
-        self._${fn::notify_waiters}()
 
     def _${fn::set_error}(self, err: ${cls::error_type}) -> None:
         if self._${mem::ready}:
@@ -499,18 +487,6 @@ class ${cls::result_sink_type}[T]:
         self._${mem::err} = err
         if self._${mem::on_error} is not None:
             self._${mem::on_error}(err)
-        self._${fn::notify_waiters}()
-
-    def _${fn::notify_waiters}(self) -> None:
-        waiters = self._${mem::waiters}
-        self._${mem::waiters} = []
-        for waiter in waiters:
-            if waiter.done():
-                continue
-            if self._${mem::err} is not None:
-                waiter.set_exception(${cls::result_error}(self._${mem::err}))
-            else:
-                waiter.set_result(self._${mem::value})
 
 
 class ${cls::result_parts}[T]:
@@ -526,3 +502,67 @@ def ${fn::make_result}() -> ${cls::result_parts}[Any]:
     parts.${mem::sink}._${mem::source} = parts.${mem::source}
     parts.${mem::source}._${mem::sink} = parts.${mem::sink}
     return parts
+
+
+class ${cls::native_async_type}[T]:
+    def __init__(self, sink: ${cls::result_sink_type}[T]) -> None:
+        self._${mem::sink} = sink
+
+    def ${fn::release}(self) -> ${cls::result_sink_type}[T]:
+        return self._${mem::sink}
+
+    def ${fn::on_result}(self, fn: Callable[..., None]) -> None:
+        self._${mem::sink}.${fn::on_result}(fn)
+
+    def ${fn::on_error}(self, fn: Callable[[${cls::error_type}], None]) -> None:
+        self._${mem::sink}.${fn::on_error}(fn)
+
+    def __await__(self) -> Generator[Any, None, T | None]:
+        if not self._${mem::sink}._${mem::ready}:
+            waiter = asyncio.get_running_loop().create_future()
+
+            def on_value(value: T | None = None) -> None:
+                if not waiter.done():
+                    waiter.set_result(value)
+
+            def on_error(err: ${cls::error_type}) -> None:
+                if not waiter.done():
+                    waiter.set_exception(${cls::result_error}(err))
+
+            self._${mem::sink}.${fn::on_result}(on_value)
+            self._${mem::sink}.${fn::on_error}(on_error)
+            yield from waiter.__await__()
+        if self._${mem::sink}._${mem::err} is not None:
+            raise ${cls::result_error}(self._${mem::sink}._${mem::err})
+        return self._${mem::sink}._${mem::value}
+
+
+def ${fn::result_to_native_async}[T](sink: ${cls::result_sink_type}[T]) -> ${cls::native_async_type}[T]:
+    return ${cls::native_async_type}(sink)
+
+
+def ${fn::native_async_to_result}(value: object) -> ${cls::result_sink_type}[Any]:
+    if isinstance(value, ${cls::result_sink_type}):
+        return value
+    if isinstance(value, ${cls::native_async_type}):
+        return value.${fn::release}()
+    parts = ${fn::make_result}()
+    if inspect.isawaitable(value):
+        async def complete() -> None:
+            try:
+                result = await value
+            except ${cls::result_error} as exc:
+                parts.${mem::source}.${fn::set_error}(exc.${mem::error})
+                return
+            except Exception:
+                parts.${mem::source}.${fn::set_error}(${fn::make_error_internal_error}())
+                return
+            parts.${mem::source}.${fn::set_value}(result)
+
+        try:
+            asyncio.get_running_loop().create_task(complete())
+        except RuntimeError:
+            parts.${mem::source}.${fn::set_error}(${fn::make_error_internal_error}())
+        return parts.${mem::sink}
+    parts.${mem::source}.${fn::set_value}(value)
+    return parts.${mem::sink}

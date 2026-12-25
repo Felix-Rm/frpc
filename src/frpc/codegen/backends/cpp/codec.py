@@ -30,6 +30,7 @@ from frpc.ir.codec_plan import (
     ListCodec,
     MapCodec,
     PrimCodec,
+    SetCodec,
     SizeCodec,
     StructCodec,
     build_codec_plan,
@@ -37,7 +38,7 @@ from frpc.ir.codec_plan import (
 )
 from frpc.ir.hashutil import format_enum_tag
 from frpc.ir.model import Ir
-from frpc.ir.typespec import MapType, TypeExpr
+from frpc.ir.typespec import MapType, SetType, TypeExpr
 
 
 def _encode_call(expr: TypeExpr, value_expr: str, name_prefix: str) -> str:
@@ -135,6 +136,9 @@ def emit_codec_class(
     size_t = cfg_sym("types", "size_type", config_ns, style)
     copy_bytes = cfg_sym("functions", "copy_bytes", config_ns, style)
     move_fn = cfg_sym("functions", "move", config_ns, style)
+
+    def cfg_fn(name: str) -> str:
+        return cfg_sym("functions", name, config_ns, style)
 
     for unit in codec_units:
         match unit:
@@ -306,22 +310,22 @@ def emit_codec_class(
                 string_t = cfg_sym("types", "string_type", config_ns, style)
 
                 def check_enc_string(w: Writer) -> None:
-                    w.line(fail_unless_ok(check_enc("size") + "(buf, out, value.size())", ok))
-                    w.line(f"if (!ensure_view(buf, out, value.size())) return {make_error('msg_too_long', config_ns, style)};")
-                    w.line("out = out.subview(value.size());")
+                    w.line(fail_unless_ok(check_enc("size") + f"(buf, out, {cfg_fn('string_size')}(value))", ok))
+                    w.line(f"if (!ensure_view(buf, out, {cfg_fn('string_size')}(value))) return {make_error('msg_too_long', config_ns, style)};")
+                    w.line(f"out = out.subview({cfg_fn('string_size')}(value));")
                     w.line(f"return {ok};")
 
                 def enc_string(w: Writer) -> None:
-                    w.line(f"{enc('size')}(out, value.size());")
-                    w.line(f"if (value.size() != 0) {copy_bytes}(out.data(), value.data(), value.size());")
-                    w.line("out = out.subview(value.size());")
+                    w.line(f"{enc('size')}(out, {cfg_fn('string_size')}(value));")
+                    w.line(f"if ({cfg_fn('string_size')}(value) != 0) {copy_bytes}(out.data(), {cfg_fn('string_data')}(value), {cfg_fn('string_size')}(value));")
+                    w.line(f"out = out.subview({cfg_fn('string_size')}(value));")
 
                 def dec_string(w: Writer) -> None:
                     w.line(f"{size_t} size = 0;")
                     w.line(fail_unless_ok(f"{dec('size')}(in, size)", ok))
                     w.line(f"if (size > in.size()) return {incomplete};")
-                    w.line(f"if (!value.resize(size)) return {make_error('msg_too_long', config_ns, style)};")
-                    w.line(f"if (size != 0) {copy_bytes}(value.data(), in.data(), size);")
+                    w.line(f"if (!{cfg_fn('string_resize')}(value, size)) return {make_error('msg_too_long', config_ns, style)};")
+                    w.line(f"if (size != 0) {copy_bytes}({cfg_fn('string_data')}(value), in.data(), size);")
                     w.line("in = in.subview(size);")
                     w.line(f"return {ok};")
 
@@ -340,22 +344,22 @@ def emit_codec_class(
                 bytes_t = cfg_sym("types", "bytes_type", config_ns, style)
 
                 def check_enc_bytes(w: Writer) -> None:
-                    w.line(fail_unless_ok(check_enc("size") + "(buf, out, value.size())", ok))
-                    w.line(f"if (!ensure_view(buf, out, value.size())) return {make_error('msg_too_long', config_ns, style)};")
-                    w.line("out = out.subview(value.size());")
+                    w.line(fail_unless_ok(check_enc("size") + f"(buf, out, {cfg_fn('bytes_size')}(value))", ok))
+                    w.line(f"if (!ensure_view(buf, out, {cfg_fn('bytes_size')}(value))) return {make_error('msg_too_long', config_ns, style)};")
+                    w.line(f"out = out.subview({cfg_fn('bytes_size')}(value));")
                     w.line(f"return {ok};")
 
                 def enc_bytes(w: Writer) -> None:
-                    w.line(f"{enc('size')}(out, value.size());")
-                    w.line(f"if (value.size() != 0) {copy_bytes}(out.data(), value.data(), value.size());")
-                    w.line("out = out.subview(value.size());")
+                    w.line(f"{enc('size')}(out, {cfg_fn('bytes_size')}(value));")
+                    w.line(f"if ({cfg_fn('bytes_size')}(value) != 0) {copy_bytes}(out.data(), {cfg_fn('bytes_data')}(value), {cfg_fn('bytes_size')}(value));")
+                    w.line(f"out = out.subview({cfg_fn('bytes_size')}(value));")
 
                 def dec_bytes(w: Writer) -> None:
                     w.line(f"{size_t} size = 0;")
                     w.line(fail_unless_ok(f"{dec('size')}(in, size)", ok))
                     w.line(f"if (size > in.size()) return {incomplete};")
-                    w.line(f"if (!value.resize(size)) return {make_error('msg_too_long', config_ns, style)};")
-                    w.line(f"if (size != 0) {copy_bytes}(value.data(), in.data(), size);")
+                    w.line(f"if (!{cfg_fn('bytes_resize')}(value, size)) return {make_error('msg_too_long', config_ns, style)};")
+                    w.line(f"if (size != 0) {copy_bytes}({cfg_fn('bytes_data')}(value), in.data(), size);")
                     w.line("in = in.subview(size);")
                     w.line(f"return {ok};")
 
@@ -376,26 +380,33 @@ def emit_codec_class(
                 container_ty = qualified_cpp_type(list_ty, config_ns, type_ns, style)
 
                 def check_enc_list(w: Writer, elem: TypeExpr = elem) -> None:
-                    w.line(fail_unless_ok(check_enc("size") + "(buf, out, value.size())", ok))
-                    with w.block("for (auto it = value.begin(); it != value.end(); ++it) {", "}"):
-                        w.line(fail_unless_ok(_check_encode_call(elem, "it.value()", name_prefix), ok))
+                    w.line(fail_unless_ok(check_enc("size") + f"(buf, out, {cfg_fn('list_size')}(value))", ok))
+                    with w.block(
+                        f"for (auto it = {cfg_fn('list_begin')}(value); {cfg_fn('list_iterator_ne')}(it, {cfg_fn('list_end')}(value)); it = {cfg_fn('list_iterator_next')}(it)) {{",
+                        "}",
+                    ):
+                        w.line(fail_unless_ok(_check_encode_call(elem, f"{cfg_fn('list_iterator_value')}(it)", name_prefix), ok))
                     w.line(f"return {ok};")
 
                 def enc_list(w: Writer, elem: TypeExpr = elem) -> None:
-                    w.line(f"{enc('size')}(out, value.size());")
-                    with w.block("for (auto it = value.begin(); it != value.end(); ++it) {", "}"):
-                        w.line(f"{_encode_call(elem, 'it.value()', name_prefix)};")
+                    w.line(f"{enc('size')}(out, {cfg_fn('list_size')}(value));")
+                    with w.block(
+                        f"for (auto it = {cfg_fn('list_begin')}(value); {cfg_fn('list_iterator_ne')}(it, {cfg_fn('list_end')}(value)); it = {cfg_fn('list_iterator_next')}(it)) {{",
+                        "}",
+                    ):
+                        item = f"{cfg_fn('list_iterator_value')}(it)"
+                        w.line(f"{_encode_call(elem, item, name_prefix)};")
 
                 def dec_list(w: Writer, elem: TypeExpr = elem) -> None:
                     elem_ty = qualified_cpp_type(elem, config_ns, type_ns, style)
                     w.line(f"{size_t} size = 0;")
                     w.line(fail_unless_ok(f"{dec('size')}(in, size)", ok))
-                    w.line("value.clear();")
-                    w.line(f"if (!value.reserve(size)) return {make_error('msg_too_long', config_ns, style)};")
+                    w.line(f"{cfg_fn('list_clear')}(value);")
+                    w.line(f"if (!{cfg_fn('list_reserve')}(value, size)) return {make_error('msg_too_long', config_ns, style)};")
                     with w.block(f"for ({size_t} i = 0; i < size; ++i) {{", "}"):
                         w.line(f"{elem_ty} item{{}};")
                         w.line(fail_unless_ok(_decode_call(elem, "item", name_prefix), ok))
-                        w.line(f"value.push_back({move_fn}(item));")
+                        w.line(f"{cfg_fn('list_push_back')}(value, {move_fn}(item));")
                     w.line(f"return {ok};")
 
                 add_pair(
@@ -416,17 +427,25 @@ def emit_codec_class(
                 container_ty = qualified_cpp_type(map_ty, config_ns, type_ns, style)
 
                 def check_enc_map(w: Writer, map_ty: MapType = map_ty) -> None:
-                    w.line(fail_unless_ok(check_enc("size") + "(buf, out, value.size())", ok))
-                    with w.block("for (auto it = value.begin(); it != value.end(); ++it) {", "}"):
-                        w.line(fail_unless_ok(_check_encode_call(map_ty.key, "it.key()", name_prefix), ok))
-                        w.line(fail_unless_ok(_check_encode_call(map_ty.value, "it.value()", name_prefix), ok))
+                    w.line(fail_unless_ok(check_enc("size") + f"(buf, out, {cfg_fn('map_size')}(value))", ok))
+                    with w.block(
+                        f"for (auto it = {cfg_fn('map_begin')}(value); {cfg_fn('map_iterator_ne')}(it, {cfg_fn('map_end')}(value)); it = {cfg_fn('map_iterator_next')}(it)) {{",
+                        "}",
+                    ):
+                        w.line(fail_unless_ok(_check_encode_call(map_ty.key, f"{cfg_fn('map_iterator_key')}(it)", name_prefix), ok))
+                        w.line(fail_unless_ok(_check_encode_call(map_ty.value, f"{cfg_fn('map_iterator_value')}(it)", name_prefix), ok))
                     w.line(f"return {ok};")
 
                 def enc_map(w: Writer, map_ty: MapType = map_ty) -> None:
-                    w.line(f"{enc('size')}(out, value.size());")
-                    with w.block("for (auto it = value.begin(); it != value.end(); ++it) {", "}"):
-                        w.line(f"{_encode_call(map_ty.key, 'it.key()', name_prefix)};")
-                        w.line(f"{_encode_call(map_ty.value, 'it.value()', name_prefix)};")
+                    w.line(f"{enc('size')}(out, {cfg_fn('map_size')}(value));")
+                    with w.block(
+                        f"for (auto it = {cfg_fn('map_begin')}(value); {cfg_fn('map_iterator_ne')}(it, {cfg_fn('map_end')}(value)); it = {cfg_fn('map_iterator_next')}(it)) {{",
+                        "}",
+                    ):
+                        key = f"{cfg_fn('map_iterator_key')}(it)"
+                        val = f"{cfg_fn('map_iterator_value')}(it)"
+                        w.line(f"{_encode_call(map_ty.key, key, name_prefix)};")
+                        w.line(f"{_encode_call(map_ty.value, val, name_prefix)};")
 
                 def dec_map(
                     w: Writer,
@@ -436,13 +455,13 @@ def emit_codec_class(
                 ) -> None:
                     w.line(f"{size_t} size = 0;")
                     w.line(fail_unless_ok(f"{dec('size')}(in, size)", ok))
-                    w.line("value.clear();")
+                    w.line(f"{cfg_fn('map_clear')}(value);")
                     with w.block(f"for ({size_t} i = 0; i < size; ++i) {{", "}"):
                         w.line(f"{key_ty} key{{}};")
                         w.line(f"{val_ty} val{{}};")
                         w.line(fail_unless_ok(_decode_call(map_ty.key, "key", name_prefix), ok))
                         w.line(fail_unless_ok(_decode_call(map_ty.value, "val", name_prefix), ok))
-                        w.line(f"value.insert({move_fn}(key), {move_fn}(val));")
+                        w.line(f"{cfg_fn('map_insert')}(value, {move_fn}(key), {move_fn}(val));")
                     w.line(f"return {ok};")
 
                 add_pair(
@@ -454,6 +473,52 @@ def emit_codec_class(
                 add_decode(
                     f"{err_ty} decode_{suffix}({cspan}& in, {container_ty}& value)",
                     dec_map,
+                )
+
+            case SetCodec(expr=set_ty):
+                suffix = prefixed_type_key(set_ty, name_prefix)
+                elem = set_ty.element
+                container_ty = qualified_cpp_type(set_ty, config_ns, type_ns, style)
+
+                def check_enc_set(w: Writer, elem: TypeExpr = elem) -> None:
+                    w.line(fail_unless_ok(check_enc("size") + f"(buf, out, {cfg_fn('set_size')}(value))", ok))
+                    with w.block(
+                        f"for (auto it = {cfg_fn('set_begin')}(value); {cfg_fn('set_iterator_ne')}(it, {cfg_fn('set_end')}(value)); it = {cfg_fn('set_iterator_next')}(it)) {{",
+                        "}",
+                    ):
+                        w.line(fail_unless_ok(_check_encode_call(elem, f"{cfg_fn('set_iterator_value')}(it)", name_prefix), ok))
+                    w.line(f"return {ok};")
+
+                def enc_set(w: Writer, elem: TypeExpr = elem) -> None:
+                    w.line(f"{enc('size')}(out, {cfg_fn('set_size')}(value));")
+                    with w.block(
+                        f"for (auto it = {cfg_fn('set_begin')}(value); {cfg_fn('set_iterator_ne')}(it, {cfg_fn('set_end')}(value)); it = {cfg_fn('set_iterator_next')}(it)) {{",
+                        "}",
+                    ):
+                        item = f"{cfg_fn('set_iterator_value')}(it)"
+                        w.line(f"{_encode_call(elem, item, name_prefix)};")
+
+                def dec_set(w: Writer, elem: TypeExpr = elem) -> None:
+                    elem_ty = qualified_cpp_type(elem, config_ns, type_ns, style)
+                    w.line(f"{size_t} size = 0;")
+                    w.line(fail_unless_ok(f"{dec('size')}(in, size)", ok))
+                    w.line(f"{cfg_fn('set_clear')}(value);")
+                    w.line(f"if (!{cfg_fn('set_reserve')}(value, size)) return {make_error('msg_too_long', config_ns, style)};")
+                    with w.block(f"for ({size_t} i = 0; i < size; ++i) {{", "}"):
+                        w.line(f"{elem_ty} item{{}};")
+                        w.line(fail_unless_ok(_decode_call(elem, "item", name_prefix), ok))
+                        w.line(f"{cfg_fn('set_insert')}(value, {move_fn}(item));")
+                    w.line(f"return {ok};")
+
+                add_pair(
+                    f"{err_ty} check_encode_{suffix}({buf_ty}& buf, {span}& out, {container_ty} const& value)",
+                    check_enc_set,
+                    f"void encode_{suffix}({span}& out, {container_ty} const& value)",
+                    enc_set,
+                )
+                add_decode(
+                    f"{err_ty} decode_{suffix}({cspan}& in, {container_ty}& value)",
+                    dec_set,
                 )
 
             case StructCodec(name=name, fields=fields):
@@ -577,7 +642,7 @@ def emit_codec_class(
                     width=width,
                     check_enc_fn: str = check_enc_fn,
                 ) -> None:
-                    with w.block("switch (value.index()) {", "}"):
+                    with w.block(f"switch ({cfg_fn('alternative_index')}(value)) {{", "}"):
                         for idx, ((_vname, vtype), tag) in enumerate(zip(variants, tags, strict=True)):
                             with w.block(f"case {idx}: {{", "}"):
                                 w.line(
@@ -586,7 +651,7 @@ def emit_codec_class(
                                         ok,
                                     )
                                 )
-                                w.line(f"auto const& alt = value.value<{idx}>();")
+                                w.line(f"auto const& alt = {cfg_fn('alternative_value')}<{idx}>(value);")
                                 w.line(f"return {_check_encode_call(vtype, 'alt', name_prefix)};")
                         w.line("default:")
                         with w.indent():
@@ -599,11 +664,11 @@ def emit_codec_class(
                     width=width,
                     enc_fn: str = enc_fn,
                 ) -> None:
-                    with w.block("switch (value.index()) {", "}"):
+                    with w.block(f"switch ({cfg_fn('alternative_index')}(value)) {{", "}"):
                         for idx, ((_vname, vtype), tag) in enumerate(zip(variants, tags, strict=True)):
                             with w.block(f"case {idx}: {{", "}"):
                                 w.line(f"{enc_fn}(out, {format_enum_tag(tag, width)});")
-                                w.line(f"auto const& alt = value.value<{idx}>();")
+                                w.line(f"auto const& alt = {cfg_fn('alternative_value')}<{idx}>(value);")
                                 w.line(f"{_encode_call(vtype, 'alt', name_prefix)};")
                                 w.line("return;")
                         w.line("default:")
@@ -626,7 +691,7 @@ def emit_codec_class(
                             with w.block(f"case {format_enum_tag(tag, width)}: {{", "}"):
                                 w.line(f"{inner} alt{{}};")
                                 w.line(fail_unless_ok(_decode_call(vtype, "alt", name_prefix), ok))
-                                w.line(f"value = {move_fn}(alt);")
+                                w.line(f"value = {cfg_fn('make_alternative')}<{ty}>({idx}, {move_fn}(alt));")
                                 w.line(f"return {ok};")
                         w.line("default:")
                         with w.indent():
