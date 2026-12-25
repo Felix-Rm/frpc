@@ -1,7 +1,6 @@
 from pathlib import Path
 
 from frpc.codegen.placeholders import style_default_connector
-from frpc.codegen.backends.javascript.tsc import compile_typescript_file
 from frpc.issue import Issue
 from frpc.config import CodeStyle, Language
 
@@ -11,7 +10,6 @@ CONNECTOR_FILES: dict[Language, Path] = {
     Language.CPP: THIS_DIR / "cpp" / "frpc_connector.hpp",
     Language.PYTHON: THIS_DIR / "python" / "frpc_connector.py",
     Language.TYPESCRIPT: THIS_DIR / "typescript" / "frpc-connector.ts",
-    Language.JAVASCRIPT: THIS_DIR / "typescript" / "frpc-connector.ts",
 }
 
 CONNECTOR_IMPL_FILES: dict[Language, Path] = {
@@ -26,7 +24,6 @@ CONNECTOR_SUFFIXES: dict[Language, str] = {
     Language.CPP: ".hpp",
     Language.PYTHON: ".py",
     Language.TYPESCRIPT: ".ts",
-    Language.JAVASCRIPT: ".js",
 }
 
 
@@ -35,7 +32,7 @@ def _rewrite_connector(text: str, lang: Language, config_import: str | None) -> 
         return text
     if lang is Language.PYTHON:
         return text.replace("from frpc_config import", f"from {config_import} import")
-    if lang in (Language.TYPESCRIPT, Language.JAVASCRIPT):
+    if lang is Language.TYPESCRIPT:
         return text.replace('"./frpc-config.js"', f'"{config_import}"')
     return text
 
@@ -45,7 +42,6 @@ def copy_connector_resource(
     target: Path,
     *,
     config_import: str | None = None,
-    config_source: Path | None = None,
     name_prefix: str | None = None,
     classname: str,
     style: CodeStyle,
@@ -65,11 +61,6 @@ def copy_connector_resource(
         return [Issue.error(f"failed to read connector resource: {e}")]
     warning = "# DO NOT EDIT - frpc generated file\n\n" if lang is Language.PYTHON else "// DO NOT EDIT - frpc generated file\n\n"
     text = warning + text
-    if lang is Language.JAVASCRIPT:
-        extras: dict[str, Path] = {}
-        if config_import and config_source is not None:
-            extras[Path(config_import).name.replace(".js", ".ts")] = config_source
-        return compile_typescript_file(source, path, source_text=text, extra_modules=extras)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
