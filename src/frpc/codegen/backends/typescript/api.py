@@ -48,7 +48,7 @@ def _emit_handler_mixin(names: Names, node: NamespaceNode, class_name: str, w: W
             for leaf in node.leaves:
                 name = names.field(leaf.name)
                 w.line(f"const {name} = this.{name}.bind(this);")
-                w.line(f"this.{name} = ((...args: unknown[]) => {names.config_fn('native_async_to_result')}({name}(...args))) as typeof this.{name};")
+                w.line(f"this.{name} = ((...args: Parameters<typeof {name}>) => {names.config_fn('native_async_to_result')}({name}(...args))) as typeof this.{name};")
     w.line("}")
     w.line()
 

@@ -11,7 +11,7 @@ from frpc.config import JavascriptEndpointConfig, Language
 from frpc.ir.model import Ir
 from frpc.issue import Issue
 from frpc.resources.config_sources import CONFIG_FILES
-from frpc.resources.connector_sources import CONNECTOR_FILES
+from frpc.resources.connector_sources import CONNECTOR_FILES, correlation_parity
 
 WARNING = "// DO NOT EDIT - frpc generated file\n\n"
 
@@ -48,6 +48,7 @@ def _collect_project(endpoint: JavascriptEndpointConfig, ir: Ir) -> JsProject:
             config_ns="",
             style=endpoint.code_style,
             prefix=endpoint.name_prefix,
+            correlation_parity=correlation_parity(endpoint.self_participant, endpoint.remote_participant),
         ),
     )
     project.add(endpoint.types.path, emit_types(ir, config_import=endpoint.frpc_config.import_path, style=endpoint.code_style))

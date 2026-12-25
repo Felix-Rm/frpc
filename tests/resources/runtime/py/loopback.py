@@ -124,6 +124,20 @@ async def _await_sink[T](sink: NativeAsyncType[T] | server_native_async_type[T])
     return await sink
 
 
+async def complete_both[A, B](left: NativeAsyncType[A], right: server_native_async_type[B]) -> tuple[A | None, B | None]:
+    left_task = asyncio.create_task(_await_sink(left))
+    right_task = asyncio.create_task(_await_sink(right))
+    for _ in range(10000):
+        if left_task.done() and right_task.done():
+            break
+        resume_transport()
+        await asyncio.sleep(0)
+    for _ in range(32):
+        resume_transport()
+        await asyncio.sleep(0)
+    return await left_task, await right_task
+
+
 async def expect_error[T](sink: NativeAsyncType[T] | server_native_async_type[T], expect: ErrorType, msg: str) -> None:
     try:
         await complete(sink)
@@ -210,6 +224,9 @@ async def main() -> int:
     check(await complete(server_calls.builtins.get_u16()) == 7, "server get_u16")
     await complete(server_calls.builtins.empty())
     check(True, "server empty")
+
+    client_u16, server_u16 = await complete_both(client_calls.builtins.get_u16(), server_calls.builtins.get_u16())
+    check(client_u16 == 42 and server_u16 == 7, "concurrent get_u16")
 
     if fails:
         print(f"{fails} failures", file=sys.stderr)

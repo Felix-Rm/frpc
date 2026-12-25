@@ -37,6 +37,8 @@ class Emitter:
             name_prefix=endpoint.name_prefix,
             classname=endpoint.connector.classname,
             style=endpoint.code_style,
+            self_participant=endpoint.self_participant,
+            remote_participant=endpoint.remote_participant,
         )
 
     def _emit_types(self, endpoint: PythonEndpointConfig, ir: Ir) -> list[Issue]:

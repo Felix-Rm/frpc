@@ -278,13 +278,14 @@ class ${classname}:
             candidate ^= candidate >> 9
             candidate = (candidate * 0x85EB) & 0xFFFF
             candidate ^= candidate >> 8
+            candidate = (candidate & 0xFFFE) | ${correlation_parity}
             if candidate == 0:
                 continue
             if self.${fn::get_pending_message}(candidate) is None:
                 return candidate
 
     def ${fn::get_pending_message}(self, correlation: int) -> ${cls::active_call_buffer_type}.${cls::element_type} | None:
-        if correlation == 0:
+        if correlation == 0 or (correlation & 1) != ${correlation_parity}:
             return None
         for element in self._${mem::active_calls}:
             if element.${mem::correlation} == correlation:

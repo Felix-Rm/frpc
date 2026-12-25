@@ -265,7 +265,7 @@ export class ${cls::message_buffer_type} {
   }
 
   data(): Uint8Array {
-    return this._${mem::storage};
+    return this._${mem::storage}.subarray(0);
   }
 
   clear(): void {

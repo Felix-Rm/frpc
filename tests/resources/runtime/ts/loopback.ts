@@ -122,6 +122,51 @@ async function complete<T>(sink: NativeAsyncType<T> | server_native_async_type<T
   return value;
 }
 
+async function completeBoth<A, B>(left: NativeAsyncType<A>, right: server_native_async_type<B>): Promise<[A | undefined, B | undefined]> {
+  let leftSettled = false;
+  let rightSettled = false;
+  let leftValue: A | undefined;
+  let rightValue: B | undefined;
+  let leftError: unknown;
+  let rightError: unknown;
+  let leftFailed = false;
+  let rightFailed = false;
+  void Promise.resolve(left).then(
+    (result) => {
+      leftSettled = true;
+      leftValue = result;
+    },
+    (err) => {
+      leftSettled = true;
+      leftFailed = true;
+      leftError = err;
+    },
+  );
+  void Promise.resolve(right).then(
+    (result) => {
+      rightSettled = true;
+      rightValue = result;
+    },
+    (err) => {
+      rightSettled = true;
+      rightFailed = true;
+      rightError = err;
+    },
+  );
+  for (let i = 0; i < 10000 && !(leftSettled && rightSettled); ++i) {
+    resumeTransport();
+    await Promise.resolve();
+  }
+  for (let i = 0; i < 32; ++i) {
+    resumeTransport();
+    await Promise.resolve();
+  }
+  if (!leftSettled || !rightSettled) throw new Error("call did not complete");
+  if (leftFailed) throw leftError;
+  if (rightFailed) throw rightError;
+  return [leftValue, rightValue];
+}
+
 async function expectError(sink: NativeAsyncType<unknown> | server_native_async_type<unknown>, expect: number, msg: string): Promise<void> {
   try {
     await complete(sink);
@@ -209,6 +254,9 @@ async function main(): Promise<void> {
   check((await complete(serverCalls.builtins.getU16())) === 7, "server getU16");
   await complete(serverCalls.builtins.empty());
   check(true, "server empty");
+
+  const concurrent = await completeBoth(clientCalls.builtins.getU16(), serverCalls.builtins.getU16());
+  check(concurrent[0] === 42 && concurrent[1] === 7, "concurrent getU16");
 
   if (fails !== 0) {
     throw new Error(`${fails} failures`);

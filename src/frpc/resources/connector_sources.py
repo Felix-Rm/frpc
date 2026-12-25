@@ -27,6 +27,10 @@ CONNECTOR_SUFFIXES: dict[Language, str] = {
 }
 
 
+def correlation_parity(self_participant: str, remote_participant: str) -> int:
+    return 0 if self_participant < remote_participant else 1
+
+
 def _rewrite_connector(text: str, lang: Language, config_import: str | None) -> str:
     if not config_import:
         return text
@@ -45,6 +49,8 @@ def copy_connector_resource(
     name_prefix: str | None = None,
     classname: str,
     style: CodeStyle,
+    self_participant: str,
+    remote_participant: str,
 ) -> list[Issue]:
     source = CONNECTOR_FILES[lang]
     path = target if target.suffix else target.with_suffix(CONNECTOR_SUFFIXES[lang])
@@ -56,6 +62,7 @@ def copy_connector_resource(
             config_ns="",
             style=style,
             prefix=name_prefix,
+            correlation_parity=correlation_parity(self_participant, remote_participant),
         )
     except OSError as e:
         return [Issue.error(f"failed to read connector resource: {e}")]

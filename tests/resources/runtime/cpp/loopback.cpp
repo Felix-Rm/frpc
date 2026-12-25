@@ -123,18 +123,25 @@ static auto server_write(server::config::message_buffer_type::const_view_type sp
 }
 
 static void resume_transport() {
-  if (client_write_wait.pending) {
-    client_write_wait.pending = false;
-    client_write_wait.source.set_value(client_write_wait.size);
-    push_server_inbox();
-  }
-  if (server_write_wait.pending) {
-    server_write_wait.pending = false;
-    server_write_wait.source.set_value(server_write_wait.size);
+  for (int i = 0; i < 64; ++i) {
+    bool progress = false;
+    if (client_write_wait.pending) {
+      client_write_wait.pending = false;
+      client_write_wait.source.set_value(client_write_wait.size);
+      progress = true;
+    }
+    if (server_write_wait.pending) {
+      server_write_wait.pending = false;
+      server_write_wait.source.set_value(server_write_wait.size);
+      progress = true;
+    }
+    auto client_before = client_inbox.size();
+    auto server_before = server_inbox.size();
     push_client_inbox();
+    push_server_inbox();
+    if (client_inbox.size() != client_before || server_inbox.size() != server_before) progress = true;
+    if (!progress && !client_write_wait.pending && !server_write_wait.pending) return;
   }
-  push_client_inbox();
-  push_server_inbox();
 }
 
 template <typename Sink>
@@ -334,6 +341,15 @@ static LoopTask run_loopback() {
     co_await result;
     co_await YieldToPump{};
     check(true, "server empty");
+  }
+
+  {
+    auto client_result = client_calls.builtins().get_u16();
+    auto server_result = server_calls.builtins().get_u16();
+    auto client_value = co_await client_result;
+    auto server_value = co_await server_result;
+    co_await YieldToPump{};
+    check(client_value == 42 && server_value == 7, "concurrent get_u16");
   }
 }
 

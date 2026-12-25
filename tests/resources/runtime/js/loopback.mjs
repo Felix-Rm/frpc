@@ -116,6 +116,51 @@ async function complete(sink) {
   return value;
 }
 
+async function completeBoth(left, right) {
+  let leftSettled = false;
+  let rightSettled = false;
+  let leftValue;
+  let rightValue;
+  let leftError;
+  let rightError;
+  let leftFailed = false;
+  let rightFailed = false;
+  void Promise.resolve(left).then(
+    (result) => {
+      leftSettled = true;
+      leftValue = result;
+    },
+    (err) => {
+      leftSettled = true;
+      leftFailed = true;
+      leftError = err;
+    },
+  );
+  void Promise.resolve(right).then(
+    (result) => {
+      rightSettled = true;
+      rightValue = result;
+    },
+    (err) => {
+      rightSettled = true;
+      rightFailed = true;
+      rightError = err;
+    },
+  );
+  for (let i = 0; i < 10000 && !(leftSettled && rightSettled); ++i) {
+    resumeTransport();
+    await Promise.resolve();
+  }
+  for (let i = 0; i < 32; ++i) {
+    resumeTransport();
+    await Promise.resolve();
+  }
+  if (!leftSettled || !rightSettled) throw new Error("call did not complete");
+  if (leftFailed) throw leftError;
+  if (rightFailed) throw rightError;
+  return [leftValue, rightValue];
+}
+
 async function expectError(sink, expect, msg) {
   try {
     await complete(sink);
@@ -203,6 +248,9 @@ async function main() {
   check((await complete(serverCalls.builtins.getU16())) === 7, "server getU16");
   await complete(serverCalls.builtins.empty());
   check(true, "server empty");
+
+  const concurrent = await completeBoth(clientCalls.builtins.getU16(), serverCalls.builtins.getU16());
+  check(concurrent[0] === 42 && concurrent[1] === 7, "concurrent getU16");
 
   if (fails !== 0) {
     console.error(`${fails} failures`);

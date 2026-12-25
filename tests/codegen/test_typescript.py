@@ -23,6 +23,10 @@ def test_typescript_emitter_writes_public_surface(demo_ir: Ir, tmp_path: Path):
     assert "export type BuiltinU16 = U16Type;" in types
     assert (tmp_path / "connector.ts").is_file()
     assert (tmp_path / "config.ts").is_file()
+    connector = (tmp_path / "connector.ts").read_text(encoding="utf-8")
+    assert "(candidate & 0xfffe) | 0" in connector
+    assert "(correlation & 1) !== 0" in connector
+    assert "Parameters<typeof empty>" in inbound
 
 
 def test_typescript_name_prefix_renames_glue(demo_ir: Ir, tmp_path: Path):

@@ -273,13 +273,14 @@ export class ${classname} {
       candidate ^= candidate >> 9;
       candidate = (candidate * 0x85eb) & 0xffff;
       candidate ^= candidate >> 8;
+      candidate = (candidate & 0xfffe) | ${correlation_parity};
       if (candidate === 0) continue;
       if (this.${fn::get_pending_message}(candidate) === null) return candidate;
     }
   }
 
   ${fn::get_pending_message}(correlation: number): ${cls::active_call_buffer_type}.${cls::element_type} | null {
-    if (correlation === 0) return null;
+    if (correlation === 0 || (correlation & 1) !== ${correlation_parity}) return null;
     for (const element of this._${mem::active_calls}) {
       if (element.${mem::correlation} === correlation) return element;
     }

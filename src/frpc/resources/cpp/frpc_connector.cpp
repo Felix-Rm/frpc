@@ -251,13 +251,14 @@ ${cfg::typ::u16_type} ${classname}::${fn::create_correlation}() {
     candidate = static_cast<${cfg::typ::u16_type}>(candidate ^ (candidate >> 9));
     candidate = static_cast<${cfg::typ::u16_type}>(candidate * 0x85ebu);
     candidate = static_cast<${cfg::typ::u16_type}>(candidate ^ (candidate >> 8));
+    candidate = static_cast<${cfg::typ::u16_type}>((candidate & 0xfffeu) | ${correlation_parity}u);
     if (candidate == 0) continue;
     if (${fn::get_pending_message}(candidate) == nullptr) return candidate;
   }
 }
 
 ${cfg::cls::active_call_buffer_type::element_type}* ${classname}::${fn::get_pending_message}(${cfg::typ::u16_type} correlation) {
-  if (correlation == 0) return nullptr;
+  if (correlation == 0 || (correlation & 1u) != ${correlation_parity}u) return nullptr;
   for (auto it = ${mem::active_calls}.begin(); it != ${mem::active_calls}.end(); ++it) {
     if (it.value().${mem::correlation} == correlation) return &it.value();
   }

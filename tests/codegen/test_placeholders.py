@@ -24,6 +24,18 @@ def test_style_default_connector_qualifies_config_and_prefixes_glue():
     assert styled == "Connector ::frpc::config::MessageBufferType rpcAttach prepareMessageBuffer"
 
 
+def test_style_default_connector_replaces_correlation_parity():
+    styled = style_default_connector(
+        "parity ${correlation_parity}",
+        namespace="",
+        classname="Connector",
+        config_ns="",
+        style=STYLE,
+        correlation_parity=1,
+    )
+    assert styled == "parity 1"
+
+
 def test_placeholder_errors():
     with pytest.raises(ValueError, match="classname"):
         apply_placeholders("${classname}", STYLE, namespace="n")
@@ -33,3 +45,5 @@ def test_placeholder_errors():
         apply_placeholders("${pfx::fn::attach}", STYLE, namespace="n")
     with pytest.raises(ValueError, match="pfx only supports fn"):
         apply_placeholders("${pfx::cls::attach}", STYLE, namespace="n", prefix="frpc")
+    with pytest.raises(ValueError, match="correlation_parity"):
+        apply_placeholders("${correlation_parity}", STYLE, namespace="n")

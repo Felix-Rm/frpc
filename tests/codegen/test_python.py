@@ -25,6 +25,9 @@ def test_python_emitter_writes_public_surface(demo_ir: Ir, tmp_path: Path):
     assert "type BuiltinU16 = U16Type" in types
     assert (tmp_path / "connector.py").is_file()
     assert (tmp_path / "config.py").is_file()
+    connector = (tmp_path / "connector.py").read_text(encoding="utf-8")
+    assert "(candidate & 0xFFFE) | 0" in connector
+    assert "(correlation & 1) != 0" in connector
 
 
 def test_relative_python_import_crosses_parents():

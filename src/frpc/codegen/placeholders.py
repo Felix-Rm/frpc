@@ -5,7 +5,7 @@ from frpc.config import CodeStyle
 
 PLACEHOLDER_RE = re.compile(
     r"\$\{"
-    r"(namespace|classname|"
+    r"(namespace|classname|correlation_parity|"
     r"(?:(cfg|pfx)::)?(cls|typ|fn|mem|enm)::([a-z][a-z0-9_]*(?:::[a-z][a-z0-9_]*)*)"
     r")\}"
 )
@@ -38,6 +38,7 @@ def apply_placeholders(
     classname: str | None = None,
     config_ns: str | None = None,
     prefix: str | None = None,
+    correlation_parity: int | None = None,
 ) -> str:
     def repl(match: re.Match[str]) -> str:
         whole = match.group(1)
@@ -47,6 +48,10 @@ def apply_placeholders(
             if classname is None:
                 raise ValueError("${classname} is only valid in connector resources")
             return classname
+        if whole == "correlation_parity":
+            if correlation_parity is None:
+                raise ValueError("${correlation_parity} is only valid in connector resources")
+            return str(correlation_parity)
         scope, kind, name = match.group(2), match.group(3), match.group(4)
         assert kind is not None and name is not None
         attr = _KIND_ATTR[kind]
@@ -78,6 +83,7 @@ def style_default_connector(
     config_ns: str,
     style: CodeStyle,
     prefix: str | None = None,
+    correlation_parity: int = 0,
 ) -> str:
     return apply_placeholders(
         text,
@@ -86,4 +92,5 @@ def style_default_connector(
         classname=classname,
         config_ns=config_ns,
         prefix=prefix,
+        correlation_parity=correlation_parity,
     )

@@ -8,7 +8,7 @@ from frpc.ir.codec_plan import collect_codec_usage
 from frpc.ir.model import Ir
 from frpc.issue import Issue
 from frpc.resources.config_sources import CONFIG_FILES, CONFIG_IMPL_FILES
-from frpc.resources.connector_sources import CONNECTOR_FILES, CONNECTOR_IMPL_FILES, CONNECTOR_IPP_FILES
+from frpc.resources.connector_sources import CONNECTOR_FILES, CONNECTOR_IMPL_FILES, CONNECTOR_IPP_FILES, correlation_parity
 
 
 def emit_config(endpoint: CppEndpointConfig) -> list[Issue]:
@@ -66,6 +66,7 @@ def emit_connector(endpoint: CppEndpointConfig) -> list[Issue]:
         config_ns=endpoint.frpc_config.namespace,
         style=endpoint.code_style,
         prefix=endpoint.name_prefix,
+        correlation_parity=correlation_parity(endpoint.self_participant, endpoint.remote_participant),
     )
     issues = write_text(endpoint.connector.header_path, with_banner(header))
     if has_errors(issues):
@@ -80,6 +81,7 @@ def emit_connector(endpoint: CppEndpointConfig) -> list[Issue]:
         config_ns=endpoint.frpc_config.namespace,
         style=endpoint.code_style,
         prefix=endpoint.name_prefix,
+        correlation_parity=correlation_parity(endpoint.self_participant, endpoint.remote_participant),
     )
     issues.extend(write_text(endpoint.connector.source_path, with_banner(impl)))
     if has_errors(issues):
@@ -92,6 +94,7 @@ def emit_connector(endpoint: CppEndpointConfig) -> list[Issue]:
         config_ns=endpoint.frpc_config.namespace,
         style=endpoint.code_style,
         prefix=endpoint.name_prefix,
+        correlation_parity=correlation_parity(endpoint.self_participant, endpoint.remote_participant),
     )
     issues.extend(write_text(endpoint.connector.impl_header_path, with_banner(ipp)))
     return issues

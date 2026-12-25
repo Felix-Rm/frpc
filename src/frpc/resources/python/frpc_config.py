@@ -332,9 +332,8 @@ class ${cls::message_buffer_type}:
             return ${cls::message_buffer_type}.${cls::const_view_type}(self._${mem::owner}, self._${mem::offset} + off, n)
 
     def __init__(self, capacity: int = 0) -> None:
-        self._${mem::storage} = bytearray(capacity)
-        if capacity:
-            del self._${mem::storage}[:]
+        del capacity
+        self._${mem::storage} = bytearray()
 
     def size(self) -> int:
         return len(self._${mem::storage})
@@ -346,13 +345,15 @@ class ${cls::message_buffer_type}:
         return memoryview(self._${mem::storage})
 
     def clear(self) -> None:
-        self._${mem::storage}.clear()
+        self._${mem::storage} = bytearray()
 
     def resize(self, n: int) -> bool:
-        if n > len(self._${mem::storage}):
-            self._${mem::storage}.extend(b"\x00" * (n - len(self._${mem::storage})))
-        else:
-            del self._${mem::storage}[n:]
+        if n == len(self._${mem::storage}):
+            return True
+        next_storage = bytearray(n)
+        keep = n if n < len(self._${mem::storage}) else len(self._${mem::storage})
+        next_storage[:keep] = self._${mem::storage}[:keep]
+        self._${mem::storage} = next_storage
         return True
 
     def reserve(self, n: int) -> bool:
