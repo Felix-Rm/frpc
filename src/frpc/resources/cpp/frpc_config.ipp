@@ -609,8 +609,10 @@ inline ${cls::result_sink_type}<T>::${cls::result_sink_type}(${cls::result_sink_
     : ${mem::source}(other.${mem::source}),
       ${mem::result_fn}(std::move(other.${mem::result_fn})),
       ${mem::error_fn}(std::move(other.${mem::error_fn})),
-      ${mem::state}(${fn::move}(other.${mem::state})) {
+      ${mem::state}(${fn::move}(other.${mem::state})),
+      ${mem::awaiter}(other.${mem::awaiter}) {
   other.${mem::source} = nullptr;
+  other.${mem::awaiter} = {};
   ${fn::relink}();
 }
 
@@ -622,7 +624,9 @@ inline ${cls::result_sink_type}<T>& ${cls::result_sink_type}<T>::operator=(${cls
   ${mem::result_fn} = std::move(other.${mem::result_fn});
   ${mem::error_fn} = std::move(other.${mem::error_fn});
   ${mem::state} = ${fn::move}(other.${mem::state});
+  ${mem::awaiter} = other.${mem::awaiter};
   other.${mem::source} = nullptr;
+  other.${mem::awaiter} = {};
   ${fn::relink}();
   return *this;
 }
@@ -665,12 +669,43 @@ template <typename T>
 void ${cls::result_sink_type}<T>::${fn::set_value}(T const& value) {
   ${mem::state} = value;
   if (${mem::result_fn}) ${mem::result_fn}(value);
+  ${fn::resume_awaiter}();
 }
 
 template <typename T>
 void ${cls::result_sink_type}<T>::${fn::set_error}(${cls::error_type} err) {
   ${mem::state} = err;
   if (${mem::error_fn}) ${mem::error_fn}(err);
+  ${fn::resume_awaiter}();
+}
+
+template <typename T>
+${typ::bool_type} ${cls::result_sink_type}<T>::await_ready() const noexcept {
+  return ${mem::state}.index() != 0;
+}
+
+template <typename T>
+${typ::bool_type} ${cls::result_sink_type}<T>::await_suspend(std::coroutine_handle<> handle) {
+  ${mem::awaiter} = handle;
+  if (await_ready()) {
+    ${mem::awaiter} = {};
+    return false;
+  }
+  return true;
+}
+
+template <typename T>
+T ${cls::result_sink_type}<T>::await_resume() const {
+  if (${mem::state}.index() == 2) throw ${mem::state}.template value<2>();
+  return ${mem::state}.template value<1>();
+}
+
+template <typename T>
+void ${cls::result_sink_type}<T>::${fn::resume_awaiter}() {
+  if (!${mem::awaiter}) return;
+  std::coroutine_handle<> handle = ${mem::awaiter};
+  ${mem::awaiter} = {};
+  handle.resume();
 }
 
 inline ${cls::result_sink_type}<void>::${cls::result_sink_type}() = default;
@@ -679,8 +714,10 @@ inline ${cls::result_sink_type}<void>::${cls::result_sink_type}(${cls::result_si
     : ${mem::source}(other.${mem::source}),
       ${mem::result_fn}(std::move(other.${mem::result_fn})),
       ${mem::error_fn}(std::move(other.${mem::error_fn})),
-      ${mem::state}(${fn::move}(other.${mem::state})) {
+      ${mem::state}(${fn::move}(other.${mem::state})),
+      ${mem::awaiter}(other.${mem::awaiter}) {
   other.${mem::source} = nullptr;
+  other.${mem::awaiter} = {};
   ${fn::relink}();
 }
 
@@ -691,7 +728,9 @@ inline ${cls::result_sink_type}<void>& ${cls::result_sink_type}<void>::operator=
   ${mem::result_fn} = std::move(other.${mem::result_fn});
   ${mem::error_fn} = std::move(other.${mem::error_fn});
   ${mem::state} = ${fn::move}(other.${mem::state});
+  ${mem::awaiter} = other.${mem::awaiter};
   other.${mem::source} = nullptr;
+  other.${mem::awaiter} = {};
   ${fn::relink}();
   return *this;
 }
@@ -721,11 +760,37 @@ inline void ${cls::result_sink_type}<void>::${fn::on_error}(${typ::error_fn_type
 inline void ${cls::result_sink_type}<void>::${fn::set_value}() {
   ${mem::state} = ${cls::result_ok}{};
   if (${mem::result_fn}) ${mem::result_fn}();
+  ${fn::resume_awaiter}();
 }
 
 inline void ${cls::result_sink_type}<void>::${fn::set_error}(${cls::error_type} err) {
   ${mem::state} = err;
   if (${mem::error_fn}) ${mem::error_fn}(err);
+  ${fn::resume_awaiter}();
+}
+
+inline ${typ::bool_type} ${cls::result_sink_type}<void>::await_ready() const noexcept {
+  return ${mem::state}.index() != 0;
+}
+
+inline ${typ::bool_type} ${cls::result_sink_type}<void>::await_suspend(std::coroutine_handle<> handle) {
+  ${mem::awaiter} = handle;
+  if (await_ready()) {
+    ${mem::awaiter} = {};
+    return false;
+  }
+  return true;
+}
+
+inline void ${cls::result_sink_type}<void>::await_resume() const {
+  if (${mem::state}.index() == 2) throw ${mem::state}.template value<2>();
+}
+
+inline void ${cls::result_sink_type}<void>::${fn::resume_awaiter}() {
+  if (!${mem::awaiter}) return;
+  std::coroutine_handle<> handle = ${mem::awaiter};
+  ${mem::awaiter} = {};
+  handle.resume();
 }
 
 inline ${cls::active_call_buffer_type}::${typ::iterator_type}::${typ::iterator_type}(${cls::element_type}* ptr) : ${mem::ptr}(ptr) {}

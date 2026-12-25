@@ -442,6 +442,16 @@ export class ${cls::result_sink_type}<T> {
   private _${mem::ok} = false;
   private _${mem::value}: T | undefined;
   private _${mem::err}: ${cls::error_type} | null = null;
+  private _${mem::pending}: Promise<T | undefined> | null = null;
+  private _${mem::resolve}: ((value: T | undefined) => void) | null = null;
+  private _${mem::reject}: ((err: ${cls::error_type}) => void) | null = null;
+
+  then<TResult1 = T | undefined, TResult2 = never>(
+    onfulfilled?: ((value: T | undefined) => TResult1 | PromiseLike<TResult1>) | null,
+    onrejected?: ((reason: ${cls::error_type}) => TResult2 | PromiseLike<TResult2>) | null,
+  ): Promise<TResult1 | TResult2> {
+    return this._${fn::promise}().then(onfulfilled, onrejected);
+  }
 
   ${fn::on_result}(fn: (value?: T) => void): void {
     this._${mem::on_result} = fn;
@@ -459,6 +469,7 @@ export class ${cls::result_sink_type}<T> {
     this._${mem::ok} = true;
     this._${mem::value} = value;
     if (this._${mem::on_result}) this._${mem::on_result}(value);
+    if (this._${mem::resolve} !== null) this._${mem::resolve}(value);
   }
 
   _${fn::set_error}(err: ${cls::error_type}): void {
@@ -466,6 +477,20 @@ export class ${cls::result_sink_type}<T> {
     this._${mem::ready} = true;
     this._${mem::err} = err;
     if (this._${mem::on_error}) this._${mem::on_error}(err);
+    if (this._${mem::reject} !== null) this._${mem::reject}(err);
+  }
+
+  private _${fn::promise}(): Promise<T | undefined> {
+    if (this._${mem::pending} === null) {
+      this._${mem::pending} = new Promise<T | undefined>((resolve, reject) => {
+        this._${mem::resolve} = resolve;
+        this._${mem::reject} = reject;
+        if (!this._${mem::ready}) return;
+        if (this._${mem::err} !== null) reject(this._${mem::err});
+        else resolve(this._${mem::value});
+      });
+    }
+    return this._${mem::pending};
   }
 }
 

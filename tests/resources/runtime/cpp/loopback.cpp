@@ -7,13 +7,22 @@
 #include "server_handlers.hpp"
 #include "server_outbound_api.hpp"
 
+#include <coroutine>
 #include <cstdint>
 #include <iostream>
+#include <utility>
 #include <vector>
 
 static client::connector::connector* client_conn = nullptr;
 static server::connector::connector* server_conn = nullptr;
+static std::coroutine_handle<> pump_waiter{};
 static int fails = 0;
+
+struct YieldToPump {
+  bool await_ready() const noexcept { return false; }
+  void await_suspend(std::coroutine_handle<> handle) { pump_waiter = handle; }
+  void await_resume() const noexcept {}
+};
 
 struct ClientWrite {
   bool pending = false;
@@ -32,83 +41,40 @@ static std::vector<std::uint8_t> server_inbox;
 static ClientWrite client_write_wait;
 static ServerWrite server_write_wait;
 
-struct DoneWait {
-  bool* done;
-  void operator()() { *done = true; }
-};
+struct LoopTask {
+  struct promise_type {
+    LoopTask get_return_object() { return LoopTask{std::coroutine_handle<promise_type>::from_promise(*this)}; }
+    std::suspend_never initial_suspend() noexcept { return {}; }
+    std::suspend_always final_suspend() noexcept { return {}; }
+    void return_void() {}
+    void unhandled_exception() {
+      try {
+        throw;
+      } catch (client::config::error_type err) {
+        std::cerr << "unexpected error " << static_cast<int>(err) << "\n";
+        ++fails;
+      } catch (server::config::error_type err) {
+        std::cerr << "unexpected server error " << static_cast<int>(err) << "\n";
+        ++fails;
+      } catch (...) {
+        std::cerr << "unexpected exception\n";
+        ++fails;
+      }
+    }
+  };
 
-struct ErrorWait {
-  bool* flag;
-  client::config::error_type expect;
-  void operator()(client::config::error_type err) { *flag = err == expect; }
-};
+  std::coroutine_handle<promise_type> handle{};
 
-struct EmptyError {
-  void operator()(client::config::error_type err) { std::cerr << "empty error " << static_cast<int>(err) << "\n"; }
-};
-
-template <typename T>
-struct EqualWait {
-  bool* done;
-  T expect;
-  void operator()(T const& value) { *done = value == expect; }
-};
-
-struct StructWait {
-  bool* done;
-  char const* text;
-  client::types::builtin_i64 number;
-  void operator()(client::types::struct_type const& value) { *done = value.text == text && value.number == number; }
-};
-
-struct AlternativeWait {
-  bool* done;
-  client::config::size_type index;
-  void operator()(client::types::alternative const& value) { *done = value.index() == index; }
-};
-
-struct AlternativeTextWait {
-  bool* done;
-  void operator()(client::types::alternative const& value) { *done = value.index() == 1 && value.template value<1>() == "alt"; }
-};
-
-struct ListWait {
-  bool* done;
-  char const* first;
-  char const* second;
-  void operator()(client::config::list_type<client::types::builtin_string> const& value) {
-    auto it = value.begin();
-    *done = value.size() == 2 && it.value() == first && (++it).value() == second;
+  explicit LoopTask(std::coroutine_handle<promise_type> handle) : handle(handle) {}
+  LoopTask(LoopTask&& other) noexcept : handle(std::exchange(other.handle, {})) {}
+  LoopTask(LoopTask const&) = delete;
+  LoopTask& operator=(LoopTask const&) = delete;
+  LoopTask& operator=(LoopTask&&) = delete;
+  ~LoopTask() {
+    if (handle) handle.destroy();
   }
-};
 
-struct BytesWait {
-  bool* done;
-  client::types::builtin_u8 a;
-  client::types::builtin_u8 b;
-  client::types::builtin_u8 c;
-  client::config::size_type size;
-  void operator()(client::types::builtin_bytes const& value) {
-    *done = value.size() == size && value.data()[0] == a && value.data()[1] == b && (size < 3 || value.data()[2] == c);
-  }
-};
-
-struct MapWait {
-  bool* done;
-  char const* key;
-  client::types::builtin_i32 value;
-  void operator()(client::config::map_type<client::types::builtin_string, client::types::builtin_i32> const& value) {
-    auto it = value.begin();
-    *done = value.size() == 1 && it.key() == key && it.value() == this->value;
-  }
-};
-
-struct ListStructWait {
-  bool* done;
-  void operator()(client::config::list_type<client::types::struct_type> const& value) {
-    auto it = value.begin();
-    *done = value.size() == 1 && it.value().text == "t" && it.value().number == 3;
-  }
+  bool done() const { return !handle || handle.done(); }
 };
 
 static void check(bool ok, char const* msg) {
@@ -119,12 +85,6 @@ static void check(bool ok, char const* msg) {
 }
 
 static void resume_transport();
-
-static bool drive(bool& done) {
-  for (int i = 0; i < 10000 && !done; ++i) resume_transport();
-  for (int i = 0; i < 32; ++i) resume_transport();
-  return done;
-}
 
 static void push_client_inbox() {
   if (client_conn == nullptr || client_inbox.empty()) return;
@@ -177,14 +137,24 @@ static void resume_transport() {
   push_server_inbox();
 }
 
-int main() {
+template <typename Sink>
+static void expect_error(Sink& sink, client::config::error_type expect, char const* msg) {
+  try {
+    sink.await_resume();
+    check(false, msg);
+  } catch (client::config::error_type err) {
+    check(err == expect, msg);
+  }
+}
+
+static LoopTask run_loopback() {
   {
     client::outbound::outbound_api unbound;
-    bool unbound_err = false;
     auto result = unbound.builtins().empty();
-    ErrorWait unbound_wait{&unbound_err, client::config::make_error_api_not_bound()};
-    result.on_error({&unbound_wait, &ErrorWait::operator()});
-    check(unbound_err, "api_not_bound");
+    if (!result.await_ready()) {
+      check(false, "api_not_bound ready");
+    }
+    expect_error(result, client::config::make_error_api_not_bound(), "api_not_bound");
   }
 
   client::outbound::outbound_api client_calls;
@@ -202,208 +172,175 @@ int main() {
   {
     auto first = client_calls.builtins().empty();
     auto second = client_calls.builtins().get_u16();
-    bool busy = false;
-    ErrorWait busy_wait{&busy, client::config::make_error_buffer_busy()};
-    second.on_error({&busy_wait, &ErrorWait::operator()});
-    check(busy, "buffer_busy");
-    bool done = false;
-    DoneWait done_wait{&done};
-    EmptyError empty_error;
-    first.on_result({&done_wait, &DoneWait::operator()});
-    first.on_error({&empty_error, &EmptyError::operator()});
-    check(drive(done), "empty drive");
-    check(done, "empty");
+    if (!second.await_ready()) {
+      check(false, "buffer_busy ready");
+    }
+    expect_error(second, client::config::make_error_buffer_busy(), "buffer_busy");
+    co_await first;
+    co_await YieldToPump{};
+    check(true, "empty");
   }
 
   {
     auto result = client_calls.builtins().get_u16();
-    bool done = false;
-    EqualWait<client::types::builtin_u16> wait{&done, 42};
-    result.on_result({&wait, &EqualWait<client::types::builtin_u16>::operator()});
-    check(drive(done), "get_u16 drive");
-    check(done, "get_u16");
+    check(co_await result == 42, "get_u16");
+    co_await YieldToPump{};
   }
 
   {
     auto result = client_calls.builtins().set_u16(77);
-    bool done = false;
-    DoneWait wait{&done};
-    result.on_result({&wait, &DoneWait::operator()});
-    check(drive(done), "set_u16 drive");
-    check(done && server_in.builtins_storage.last_u16 == 77, "set_u16");
+    co_await result;
+    co_await YieldToPump{};
+    check(server_in.builtins_storage.last_u16 == 77, "set_u16");
   }
 
   {
     auto result = client_calls.builtins().set_u16_reply(55);
-    bool done = false;
-    DoneWait wait{&done};
-    result.on_result({&wait, &DoneWait::operator()});
-    check(drive(done), "set_u16_reply drive");
-    check(done && server_in.builtins_storage.last_u16 == 55, "set_u16_reply");
+    co_await result;
+    co_await YieldToPump{};
+    check(server_in.builtins_storage.last_u16 == 55, "set_u16_reply");
   }
 
   {
     auto result = client_calls.builtins().echo_u16(9);
-    bool done = false;
-    EqualWait<client::types::builtin_u16> wait{&done, 9};
-    result.on_result({&wait, &EqualWait<client::types::builtin_u16>::operator()});
-    check(drive(done), "echo_u16 drive");
-    check(done, "echo_u16");
+    check(co_await result == 9, "echo_u16");
+    co_await YieldToPump{};
   }
 
   {
     auto result = client_calls.builtins().get_string();
-    bool done = false;
-    EqualWait<client::types::builtin_string> wait{&done, "hello"};
-    result.on_result({&wait, &EqualWait<client::types::builtin_string>::operator()});
-    check(drive(done), "get_string drive");
-    check(done, "get_string");
+    check(co_await result == "hello", "get_string");
+    co_await YieldToPump{};
   }
 
   {
     auto result = client_calls.builtins().echo_string("wire");
-    bool done = false;
-    EqualWait<client::types::builtin_string> wait{&done, "wire"};
-    result.on_result({&wait, &EqualWait<client::types::builtin_string>::operator()});
-    check(drive(done), "echo_string drive");
-    check(done, "echo_string");
+    check(co_await result == "wire", "echo_string");
+    co_await YieldToPump{};
   }
 
   {
     auto result = client_calls.user_defined().get_struct();
-    bool done = false;
-    StructWait wait{&done, "tok", 99};
-    result.on_result({&wait, &StructWait::operator()});
-    check(drive(done), "get_struct drive");
-    check(done, "get_struct");
+    auto value = co_await result;
+    co_await YieldToPump{};
+    check(value.text == "tok" && value.number == 99, "get_struct");
   }
 
   {
     auto result = client_calls.user_defined().echo_struct(client::types::struct_type{"echo", 4});
-    bool done = false;
-    StructWait wait{&done, "echo", 4};
-    result.on_result({&wait, &StructWait::operator()});
-    check(drive(done), "echo_struct drive");
-    check(done, "echo_struct");
+    auto value = co_await result;
+    co_await YieldToPump{};
+    check(value.text == "echo" && value.number == 4, "echo_struct");
   }
 
   {
     auto result = client_calls.user_defined().get_alternative();
-    bool done = false;
-    AlternativeWait wait{&done, 0};
-    result.on_result({&wait, &AlternativeWait::operator()});
-    check(drive(done), "get_alternative drive");
-    check(done, "get_alternative");
+    check((co_await result).index() == 0, "get_alternative");
+    co_await YieldToPump{};
   }
 
   {
     auto result = client_calls.user_defined().echo_alternative(client::types::builtin_string{"alt"});
-    bool done = false;
-    AlternativeTextWait wait{&done};
-    result.on_result({&wait, &AlternativeTextWait::operator()});
-    check(drive(done), "echo_alternative drive");
-    check(done, "echo_alternative");
+    auto value = co_await result;
+    co_await YieldToPump{};
+    check(value.index() == 1 && value.template value<1>() == "alt", "echo_alternative");
   }
 
   {
     auto result = client_calls.user_defined().get_list();
-    bool done = false;
-    ListWait wait{&done, "a", "b"};
-    result.on_result({&wait, &ListWait::operator()});
-    check(drive(done), "get_list drive");
-    check(done, "get_list");
+    auto value = co_await result;
+    co_await YieldToPump{};
+    auto it = value.begin();
+    check(value.size() == 2 && it.value() == "a" && (++it).value() == "b", "get_list");
   }
 
   {
     auto result = client_calls.user_defined().echo_list({"x", "y"});
-    bool done = false;
-    ListWait wait{&done, "x", "y"};
-    result.on_result({&wait, &ListWait::operator()});
-    check(drive(done), "echo_list drive");
-    check(done, "echo_list");
+    auto value = co_await result;
+    co_await YieldToPump{};
+    auto it = value.begin();
+    check(value.size() == 2 && it.value() == "x" && (++it).value() == "y", "echo_list");
   }
 
   {
     auto result = client_calls.builtins().get_bytes();
-    bool done = false;
-    BytesWait wait{&done, 1, 2, 3, 3};
-    result.on_result({&wait, &BytesWait::operator()});
-    check(drive(done), "get_bytes drive");
-    check(done, "get_bytes");
+    auto value = co_await result;
+    co_await YieldToPump{};
+    check(value.size() == 3 && value.data()[0] == 1 && value.data()[1] == 2 && value.data()[2] == 3, "get_bytes");
   }
 
   {
     auto result = client_calls.builtins().echo_bytes({9, 8});
-    bool done = false;
-    BytesWait wait{&done, 9, 8, 0, 2};
-    result.on_result({&wait, &BytesWait::operator()});
-    check(drive(done), "echo_bytes drive");
-    check(done, "echo_bytes");
+    auto value = co_await result;
+    co_await YieldToPump{};
+    check(value.size() == 2 && value.data()[0] == 9 && value.data()[1] == 8, "echo_bytes");
   }
 
   {
     auto result = client_calls.user_defined().get_enum();
-    bool done = false;
-    EqualWait<client::types::enum_type> wait{&done, client::types::enum_type::alpha};
-    result.on_result({&wait, &EqualWait<client::types::enum_type>::operator()});
-    check(drive(done), "get_enum drive");
-    check(done, "get_enum");
+    check(co_await result == client::types::enum_type::alpha, "get_enum");
+    co_await YieldToPump{};
   }
 
   {
     auto result = client_calls.user_defined().echo_enum(client::types::enum_type::beta);
-    bool done = false;
-    EqualWait<client::types::enum_type> wait{&done, client::types::enum_type::beta};
-    result.on_result({&wait, &EqualWait<client::types::enum_type>::operator()});
-    check(drive(done), "echo_enum drive");
-    check(done, "echo_enum");
+    check(co_await result == client::types::enum_type::beta, "echo_enum");
+    co_await YieldToPump{};
   }
 
   {
     auto result = client_calls.user_defined().get_map();
-    bool done = false;
-    MapWait wait{&done, "k", 7};
-    result.on_result({&wait, &MapWait::operator()});
-    check(drive(done), "get_map drive");
-    check(done, "get_map");
+    auto value = co_await result;
+    co_await YieldToPump{};
+    auto it = value.begin();
+    check(value.size() == 1 && it.key() == "k" && it.value() == 7, "get_map");
   }
 
   {
     auto result = client_calls.user_defined().echo_map({{"m", 4}});
-    bool done = false;
-    MapWait wait{&done, "m", 4};
-    result.on_result({&wait, &MapWait::operator()});
-    check(drive(done), "echo_map drive");
-    check(done, "echo_map");
+    auto value = co_await result;
+    co_await YieldToPump{};
+    auto it = value.begin();
+    check(value.size() == 1 && it.key() == "m" && it.value() == 4, "echo_map");
   }
 
   {
     auto result = client_calls.user_defined().get_list_struct();
-    bool done = false;
-    ListStructWait wait{&done};
-    result.on_result({&wait, &ListStructWait::operator()});
-    check(drive(done), "get_list_struct drive");
-    check(done, "get_list_struct");
+    auto value = co_await result;
+    co_await YieldToPump{};
+    auto it = value.begin();
+    check(value.size() == 1 && it.value().text == "t" && it.value().number == 3, "get_list_struct");
   }
 
   {
     auto result = server_calls.builtins().get_u16();
-    bool done = false;
-    EqualWait<server::types::builtin_u16> wait{&done, 7};
-    result.on_result({&wait, &EqualWait<server::types::builtin_u16>::operator()});
-    check(drive(done), "server get_u16 drive");
-    check(done, "server get_u16");
+    check(co_await result == 7, "server get_u16");
+    co_await YieldToPump{};
   }
 
   {
     auto result = server_calls.builtins().empty();
-    bool done = false;
-    DoneWait wait{&done};
-    result.on_result({&wait, &DoneWait::operator()});
-    check(drive(done), "server empty drive");
-    check(done, "server empty");
+    co_await result;
+    co_await YieldToPump{};
+    check(true, "server empty");
   }
+}
 
+int main() {
+  auto task = run_loopback();
+  for (int i = 0; i < 10000 && !task.done(); ++i) {
+    if (pump_waiter) {
+      auto handle = std::exchange(pump_waiter, {});
+      handle.resume();
+      continue;
+    }
+    resume_transport();
+  }
+  for (int i = 0; i < 32; ++i) resume_transport();
+  if (!task.done()) {
+    std::cerr << "FAIL loopback did not finish\n";
+    return 1;
+  }
   if (fails != 0) {
     std::cerr << fails << " failures\n";
     return 1;

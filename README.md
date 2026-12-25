@@ -27,6 +27,6 @@ The demo surface is [examples/demo.frpc.yaml](examples/demo.frpc.yaml). The matc
 
 ## Runtime
 
-Implement the inbound API with your handlers. Construct the outbound API, the inbound API, and the generated connector, passing a write function that sends one buffer view. Calls return a result sink: register `on_result` and `on_error`, then feed incoming bytes to the connector with `receive_data`.
+Implement the inbound API with your handlers. Construct the outbound API, the inbound API, and the generated connector, passing a write function that sends one buffer view. Calls return a result sink that can be awaited, or observed with `on_result` and `on_error`. Feed incoming bytes to the connector with `receive_data`.
 
 A custom `frpc_config` or codec must satisfy the contract in [docs/config.md](docs/config.md).

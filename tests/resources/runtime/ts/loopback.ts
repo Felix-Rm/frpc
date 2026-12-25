@@ -12,8 +12,8 @@ import { OutboundApi as ServerOutbound } from "./server_outbound_api.js";
 
 let fails = 0;
 
-function sameText(value: StringType | null, text: string): boolean {
-  if (value === null) return false;
+function sameText(value: StringType | null | undefined, text: string): boolean {
+  if (value === null || value === undefined) return false;
   const raw = new TextEncoder().encode(text);
   if (value.size() !== raw.length) return false;
   const data = value.data();
@@ -102,311 +102,121 @@ function resumeTransport(): void {
   pushServerInbox();
 }
 
-function drive(done: { v: boolean }): boolean {
-  for (let i = 0; i < 10000 && !done.v; ++i) resumeTransport();
-  for (let i = 0; i < 32; ++i) resumeTransport();
-  return done.v;
+async function complete<T>(sink: ResultSinkType<T> | server_result_sink_type<T>): Promise<T | undefined> {
+  let settled = false;
+  let value: T | undefined;
+  let error: unknown;
+  let failed = false;
+  void Promise.resolve(sink).then(
+    (result) => {
+      settled = true;
+      value = result;
+    },
+    (err) => {
+      settled = true;
+      failed = true;
+      error = err;
+    },
+  );
+  for (let i = 0; i < 10000 && !settled; ++i) {
+    resumeTransport();
+    await Promise.resolve();
+  }
+  for (let i = 0; i < 32; ++i) {
+    resumeTransport();
+    await Promise.resolve();
+  }
+  if (!settled) throw new Error("call did not complete");
+  if (failed) throw error;
+  return value;
 }
 
-{
+async function expectError(sink: ResultSinkType<unknown> | server_result_sink_type<unknown>, expect: number, msg: string): Promise<void> {
+  try {
+    await complete(sink);
+  } catch (err) {
+    check(err === expect, msg);
+    return;
+  }
+  check(false, msg);
+}
+
+async function main(): Promise<void> {
   const unbound = new ClientOutbound();
-  let unboundErr = false;
-  unbound.builtins.empty().onError((err) => {
-    unboundErr = err === makeErrorApiNotBound();
-  });
-  check(unboundErr, "api_not_bound");
-}
+  await expectError(unbound.builtins.empty(), makeErrorApiNotBound(), "api_not_bound");
 
-const clientCalls = new ClientOutbound();
-const clientIn = new ClientHandlers();
-clientConn = new ClientConnector(clientWrite, clientCalls, clientIn, new ClientCodec());
+  const clientCalls = new ClientOutbound();
+  const clientIn = new ClientHandlers();
+  clientConn = new ClientConnector(clientWrite, clientCalls, clientIn, new ClientCodec());
 
-const serverCalls = new ServerOutbound();
-const serverIn = new ServerHandlers();
-serverConn = new ServerConnector(serverWrite, serverCalls, serverIn, new ServerCodec());
+  const serverCalls = new ServerOutbound();
+  const serverIn = new ServerHandlers();
+  serverConn = new ServerConnector(serverWrite, serverCalls, serverIn, new ServerCodec());
 
-{
   const first = clientCalls.builtins.empty();
   const second = clientCalls.builtins.getU16();
-  let busy = false;
-  second.onError((err) => {
-    busy = err === makeErrorBufferBusy();
-  });
-  check(busy, "buffer_busy");
-  const done = { v: false };
-  first.onResult(() => {
-    done.v = true;
-  });
-  first.onError((err) => console.error(`empty error ${err}`));
-  check(drive(done), "empty drive");
-  check(done.v, "empty");
-}
+  await expectError(second, makeErrorBufferBusy(), "buffer_busy");
+  await complete(first);
+  check(true, "empty");
 
-{
-  let value: number | null = null;
-  const done = { v: false };
-  const result = clientCalls.builtins.getU16();
-  result.onResult((v) => {
-    value = v ?? null;
-    done.v = v === 42;
-  });
-  check(drive(done), "getU16 drive");
-  check(value === 42, "getU16");
-}
+  check((await complete(clientCalls.builtins.getU16())) === 42, "getU16");
 
-{
-  const done = { v: false };
-  const result = clientCalls.builtins.setU16(77);
-  result.onResult(() => {
-    done.v = true;
-  });
-  check(drive(done), "setU16 drive");
-  check(done.v && serverIn.builtins.lastU16 === 77, "setU16");
-}
+  await complete(clientCalls.builtins.setU16(77));
+  check(serverIn.builtins.lastU16 === 77, "setU16");
 
-{
-  const done = { v: false };
-  const result = clientCalls.builtins.setU16Reply(55);
-  result.onResult(() => {
-    done.v = true;
-  });
-  check(drive(done), "setU16Reply drive");
-  check(done.v && serverIn.builtins.lastU16 === 55, "setU16Reply");
-}
+  await complete(clientCalls.builtins.setU16Reply(55));
+  check(serverIn.builtins.lastU16 === 55, "setU16Reply");
 
-{
-  let value: number | null = null;
-  const done = { v: false };
-  const result = clientCalls.builtins.echoU16(9);
-  result.onResult((v) => {
-    value = v ?? null;
-    done.v = v === 9;
-  });
-  check(drive(done), "echoU16 drive");
-  check(value === 9, "echoU16");
-}
+  check((await complete(clientCalls.builtins.echoU16(9))) === 9, "echoU16");
 
-{
-  let value: StringType | null = null;
-  const done = { v: false };
-  const result = clientCalls.builtins.getString();
-  result.onResult((v) => {
-    value = v ?? null;
-    done.v = sameText(value, "hello");
-  });
-  check(drive(done), "getString drive");
-  check(sameText(value, "hello"), "getString");
-}
+  check(sameText(await complete(clientCalls.builtins.getString()), "hello"), "getString");
+  check(sameText(await complete(clientCalls.builtins.echoString(new StringType("wire"))), "wire"), "echoString");
 
-{
-  let value: StringType | null = null;
-  const done = { v: false };
-  const result = clientCalls.builtins.echoString(new StringType("wire"));
-  result.onResult((v) => {
-    value = v ?? null;
-    done.v = sameText(value, "wire");
-  });
-  check(drive(done), "echoString drive");
-  check(sameText(value, "wire"), "echoString");
-}
+  const structValue = (await complete(clientCalls.userDefined.getStruct())) as ClientStruct | undefined;
+  check(structValue !== undefined && sameText(structValue.text, "tok") && structValue.number === 99n, "getStruct");
 
-{
-  let value: ClientStruct | null = null;
-  const done = { v: false };
-  const result = clientCalls.userDefined.getStruct();
-  result.onResult((v) => {
-    value = (v as ClientStruct) ?? null;
-    done.v = value !== null && sameText(value.text, "tok") && value.number === 99n;
-  });
-  check(drive(done), "getStruct drive");
-  check(value !== null && sameText(value.text, "tok") && value.number === 99n, "getStruct");
-}
+  const echoed = (await complete(clientCalls.userDefined.echoStruct(new ClientStruct(new StringType("echo"), 4n)))) as ClientStruct | undefined;
+  check(echoed !== undefined && sameText(echoed.text, "echo") && echoed.number === 4n, "echoStruct");
 
-{
-  let value: ClientStruct | null = null;
-  const done = { v: false };
-  const result = clientCalls.userDefined.echoStruct(new ClientStruct(new StringType("echo"), 4n));
-  result.onResult((v) => {
-    value = (v as ClientStruct) ?? null;
-    done.v = value !== null && sameText(value.text, "echo") && value.number === 4n;
-  });
-  check(drive(done), "echoStruct drive");
-  check(value !== null && sameText(value.text, "echo") && value.number === 4n, "echoStruct");
-}
+  const alternative = (await complete(clientCalls.userDefined.getAlternative())) as { index(): number; value(i: number): unknown } | undefined;
+  check(alternative !== undefined && alternative.index() === 0 && alternative.value(0) instanceof ClientStruct, "getAlternative");
 
-{
-  let value: unknown = null;
-  const done = { v: false };
-  const result = clientCalls.userDefined.getAlternative();
-  result.onResult((v) => {
-    value = v ?? null;
-    done.v = value !== null && (value as { index(): number; value(i: number): unknown }).index() === 0 && (value as { value(i: number): unknown }).value(0) instanceof ClientStruct;
-  });
-  check(drive(done), "getAlternative drive");
-  check(value !== null && (value as { index(): number; value(i: number): unknown }).index() === 0 && (value as { value(i: number): unknown }).value(0) instanceof ClientStruct, "getAlternative");
-}
+  const echoedAlt = (await complete(clientCalls.userDefined.echoAlternative(new AlternativeType(1, new StringType("alt"))))) as { index(): number; value(i: number): StringType } | undefined;
+  check(echoedAlt !== undefined && echoedAlt.index() === 1 && sameText(echoedAlt.value(1), "alt"), "echoAlternative");
 
-{
-  let value: unknown = null;
-  const done = { v: false };
-  const result = clientCalls.userDefined.echoAlternative(new AlternativeType(1, new StringType("alt")));
-  result.onResult((v) => {
-    value = v ?? null;
-    done.v = value !== null && (value as { index(): number; value(i: number): unknown }).index() === 1 && sameText((value as { value(i: number): StringType }).value(1), "alt");
-  });
-  check(drive(done), "echoAlternative drive");
-  check(value !== null && (value as { index(): number }).index() === 1 && sameText((value as { value(i: number): StringType }).value(1), "alt"), "echoAlternative");
-}
+  const gotList = (await complete(clientCalls.userDefined.getList())) as { size(): number; [Symbol.iterator](): Iterator<StringType> } | undefined;
+  check(gotList !== undefined && gotList.size() === 2 && JSON.stringify(listTexts(gotList)) === JSON.stringify([[97], [98]]), "getList");
 
-{
-  let value: { size(): number; [Symbol.iterator](): Iterator<StringType> } | null = null;
-  const done = { v: false };
-  const result = clientCalls.userDefined.getList();
-  result.onResult((v) => {
-    value = v ?? null;
-    done.v = value !== null && value.size() === 2 && JSON.stringify(listTexts(value)) === JSON.stringify([[97], [98]]);
-  });
-  check(drive(done), "getList drive");
-  check(value !== null && value.size() === 2 && JSON.stringify(listTexts(value)) === JSON.stringify([[97], [98]]), "getList");
-}
+  const echoedList = (await complete(clientCalls.userDefined.echoList(new ListType([new StringType("x"), new StringType("y")])))) as ListType<StringType> | undefined;
+  check(echoedList !== undefined && echoedList.size() === 2 && JSON.stringify(listTexts(echoedList)) === JSON.stringify([[120], [121]]), "echoList");
 
-{
-  let value: ListType<StringType> | null = null;
-  const done = { v: false };
-  const result = clientCalls.userDefined.echoList(new ListType([new StringType("x"), new StringType("y")]));
-  result.onResult((v) => {
-    value = (v as ListType<StringType>) ?? null;
-    done.v = value !== null && value.size() === 2 && JSON.stringify(listTexts(value)) === JSON.stringify([[120], [121]]);
-  });
-  check(drive(done), "echoList drive");
-  check(value !== null && value.size() === 2 && JSON.stringify(listTexts(value)) === JSON.stringify([[120], [121]]), "echoList");
-}
+  const gotBytes = (await complete(clientCalls.builtins.getBytes())) as BytesType | undefined;
+  check(gotBytes !== undefined && gotBytes.size() === 3 && gotBytes.data()[0] === 1 && gotBytes.data()[1] === 2 && gotBytes.data()[2] === 3, "getBytes");
 
-{
-  let value: BytesType | null = null;
-  const done = { v: false };
-  const result = clientCalls.builtins.getBytes();
-  result.onResult((v) => {
-    value = v ?? null;
-    const data = value?.data();
-    done.v = value !== null && value.size() === 3 && data !== undefined && data[0] === 1 && data[1] === 2 && data[2] === 3;
-  });
-  check(drive(done), "getBytes drive");
-  check(value !== null && value.size() === 3 && value.data()[0] === 1 && value.data()[1] === 2 && value.data()[2] === 3, "getBytes");
-}
+  const echoedBytes = (await complete(clientCalls.builtins.echoBytes(new BytesType(new Uint8Array([9, 8]))))) as BytesType | undefined;
+  check(echoedBytes !== undefined && echoedBytes.size() === 2 && echoedBytes.data()[0] === 9 && echoedBytes.data()[1] === 8, "echoBytes");
 
-{
-  let value: BytesType | null = null;
-  const done = { v: false };
-  const result = clientCalls.builtins.echoBytes(new BytesType(new Uint8Array([9, 8])));
-  result.onResult((v) => {
-    value = v ?? null;
-    const data = value?.data();
-    done.v = value !== null && value.size() === 2 && data !== undefined && data[0] === 9 && data[1] === 8;
-  });
-  check(drive(done), "echoBytes drive");
-  check(value !== null && value.size() === 2 && value.data()[0] === 9 && value.data()[1] === 8, "echoBytes");
-}
+  check((await complete(clientCalls.userDefined.getEnum())) === EnumType.Alpha, "getEnum");
+  check((await complete(clientCalls.userDefined.echoEnum(EnumType.Beta))) === EnumType.Beta, "echoEnum");
 
-{
-  let value: EnumType | null = null;
-  const done = { v: false };
-  const result = clientCalls.userDefined.getEnum();
-  result.onResult((v) => {
-    value = v ?? null;
-    done.v = value === EnumType.Alpha;
-  });
-  check(drive(done), "getEnum drive");
-  check(value === EnumType.Alpha, "getEnum");
-}
+  const mapped = (await complete(clientCalls.userDefined.getMap())) as MapType<StringType, number> | undefined;
+  check(mapped !== undefined && mapped.size() === 1 && sameText(mapped.begin().key(), "k") && mapped.begin().value() === 7, "getMap");
 
-{
-  let value: EnumType | null = null;
-  const done = { v: false };
-  const result = clientCalls.userDefined.echoEnum(EnumType.Beta);
-  result.onResult((v) => {
-    value = v ?? null;
-    done.v = value === EnumType.Beta;
-  });
-  check(drive(done), "echoEnum drive");
-  check(value === EnumType.Beta, "echoEnum");
-}
-
-{
-  let value: MapType<StringType, number> | null = null;
-  const done = { v: false };
-  const result = clientCalls.userDefined.getMap();
-  result.onResult((v) => {
-    value = v ?? null;
-    if (value === null || value.size() !== 1) {
-      done.v = false;
-      return;
-    }
-    const entry = value.begin();
-    done.v = sameText(entry.key(), "k") && entry.value() === 7;
-  });
-  check(drive(done), "getMap drive");
-  check(value !== null && value.size() === 1 && sameText(value.begin().key(), "k") && value.begin().value() === 7, "getMap");
-}
-
-{
   const payload = new MapType<StringType, number>();
   payload.insert(new StringType("m"), 4);
-  let value: MapType<StringType, number> | null = null;
-  const done = { v: false };
-  const result = clientCalls.userDefined.echoMap(payload);
-  result.onResult((v) => {
-    value = v ?? null;
-    if (value === null || value.size() !== 1) {
-      done.v = false;
-      return;
-    }
-    const entry = value.begin();
-    done.v = sameText(entry.key(), "m") && entry.value() === 4;
-  });
-  check(drive(done), "echoMap drive");
-  check(value !== null && value.size() === 1 && sameText(value.begin().key(), "m") && value.begin().value() === 4, "echoMap");
+  const echoedMap = (await complete(clientCalls.userDefined.echoMap(payload))) as MapType<StringType, number> | undefined;
+  check(echoedMap !== undefined && echoedMap.size() === 1 && sameText(echoedMap.begin().key(), "m") && echoedMap.begin().value() === 4, "echoMap");
+
+  const structs = (await complete(clientCalls.userDefined.getListStruct())) as ListType<ClientStruct> | undefined;
+  check(structs !== undefined && structs.size() === 1 && sameText(structs.begin().value().text, "t") && structs.begin().value().number === 3n, "getListStruct");
+
+  check((await complete(serverCalls.builtins.getU16())) === 7, "server getU16");
+  await complete(serverCalls.builtins.empty());
+  check(true, "server empty");
+
+  if (fails !== 0) {
+    throw new Error(`${fails} failures`);
+  }
 }
 
-{
-  let value: ListType<ClientStruct> | null = null;
-  const done = { v: false };
-  const result = clientCalls.userDefined.getListStruct();
-  result.onResult((v) => {
-    value = (v as ListType<ClientStruct>) ?? null;
-    if (value === null || value.size() !== 1) {
-      done.v = false;
-      return;
-    }
-    const item = value.begin().value();
-    done.v = sameText(item.text, "t") && item.number === 3n;
-  });
-  check(drive(done), "getListStruct drive");
-  check(value !== null && value.size() === 1 && sameText(value.begin().value().text, "t") && value.begin().value().number === 3n, "getListStruct");
-}
-
-{
-  let value: number | null = null;
-  const done = { v: false };
-  const result = serverCalls.builtins.getU16();
-  result.onResult((v) => {
-    value = v ?? null;
-    done.v = v === 7;
-  });
-  check(drive(done), "server getU16 drive");
-  check(value === 7, "server getU16");
-}
-
-{
-  const done = { v: false };
-  const result = serverCalls.builtins.empty();
-  result.onResult(() => {
-    done.v = true;
-  });
-  check(drive(done), "server empty drive");
-  check(done.v, "server empty");
-}
-
-if (fails !== 0) {
-  throw new Error(`${fails} failures`);
-}
+await main();

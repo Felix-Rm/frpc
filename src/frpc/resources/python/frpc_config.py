@@ -1,6 +1,7 @@
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from enum import IntEnum
 from typing import Any, Self
+import asyncio
 import time
 
 # Codec types
@@ -426,6 +427,12 @@ class ${cls::active_call_buffer_type}:
 
 # Result types
 
+class ${cls::result_error}(Exception):
+    def __init__(self, error: ${cls::error_type}) -> None:
+        super().__init__(error)
+        self.${mem::error} = error
+
+
 class ${cls::result_source_type}[T]:
     def __init__(self) -> None:
         self._${mem::sink}: ${cls::result_sink_type}[T] | None = None
@@ -448,6 +455,16 @@ class ${cls::result_sink_type}[T]:
         self._${mem::ok} = False
         self._${mem::value}: T | None = None
         self._${mem::err}: ${cls::error_type} | None = None
+        self._${mem::waiters}: list[asyncio.Future[T | None]] = []
+
+    def __await__(self) -> Generator[Any, None, T | None]:
+        if not self._${mem::ready}:
+            waiter = asyncio.get_running_loop().create_future()
+            self._${mem::waiters}.append(waiter)
+            yield from waiter.__await__()
+        if self._${mem::err} is not None:
+            raise ${cls::result_error}(self._${mem::err})
+        return self._${mem::value}
 
     def ${fn::on_result}(self, fn: Callable[..., None]) -> None:
         self._${mem::on_result} = fn
@@ -473,6 +490,7 @@ class ${cls::result_sink_type}[T]:
                 self._${mem::on_result}()
             else:
                 self._${mem::on_result}(value)
+        self._${fn::notify_waiters}()
 
     def _${fn::set_error}(self, err: ${cls::error_type}) -> None:
         if self._${mem::ready}:
@@ -481,6 +499,18 @@ class ${cls::result_sink_type}[T]:
         self._${mem::err} = err
         if self._${mem::on_error} is not None:
             self._${mem::on_error}(err)
+        self._${fn::notify_waiters}()
+
+    def _${fn::notify_waiters}(self) -> None:
+        waiters = self._${mem::waiters}
+        self._${mem::waiters} = []
+        for waiter in waiters:
+            if waiter.done():
+                continue
+            if self._${mem::err} is not None:
+                waiter.set_exception(${cls::result_error}(self._${mem::err}))
+            else:
+                waiter.set_result(self._${mem::value})
 
 
 class ${cls::result_parts}[T]:

@@ -1,8 +1,9 @@
+import asyncio
 import sys
 
 from .client_codec import Codec as ClientCodec
 from .client_types import Alternative, EnumType, StructType as ClientStruct
-from .client_config import AlternativeType, BytesType, ErrorType, ListType, MapType, StringType, make_error_api_not_bound, make_error_buffer_busy, make_result, MessageBufferType, ResultSinkType, ResultSourceType
+from .client_config import AlternativeType, BytesType, ErrorType, ListType, MapType, ResultError, StringType, make_error_api_not_bound, make_error_buffer_busy, make_result, MessageBufferType, ResultSinkType, ResultSourceType
 from .client_connector import Connector as ClientConnector
 from .client_handlers import ClientHandlers
 from .client_outbound_api import OutboundApi as ClientOutbound
@@ -106,26 +107,36 @@ def resume_transport() -> None:
     push_server_inbox()
 
 
-def drive(done: list[bool]) -> bool:
+async def complete[T](sink: ResultSinkType[T] | server_result_sink_type[T]) -> T | None:
+    task = asyncio.create_task(_await_sink(sink))
     for _ in range(10000):
-        if done[0]:
+        if task.done():
             break
         resume_transport()
+        await asyncio.sleep(0)
     for _ in range(32):
         resume_transport()
-    return done[0]
+        await asyncio.sleep(0)
+    return await task
 
 
-def main() -> int:
+async def _await_sink[T](sink: ResultSinkType[T] | server_result_sink_type[T]) -> T | None:
+    return await sink
+
+
+async def expect_error(sink: ResultSinkType[object] | server_result_sink_type[object], expect: ErrorType, msg: str) -> None:
+    try:
+        await complete(sink)
+    except ResultError as err:
+        check(err.error == expect, msg)
+        return
+    check(False, msg)
+
+
+async def main() -> int:
     global client_conn, server_conn
     unbound = ClientOutbound()
-    unbound_err = {"v": False}
-
-    def on_unbound(err: ErrorType) -> None:
-        unbound_err["v"] = err == make_error_api_not_bound()
-
-    unbound.builtins.empty().on_error(on_unbound)
-    check(unbound_err["v"], "api_not_bound")
+    await expect_error(unbound.builtins.empty(), make_error_api_not_bound(), "api_not_bound")
 
     client_calls = ClientOutbound()
     client_in = ClientHandlers()
@@ -137,277 +148,64 @@ def main() -> int:
 
     first = client_calls.builtins.empty()
     second = client_calls.builtins.get_u16()
-    busy = {"v": False}
+    await expect_error(second, make_error_buffer_busy(), "buffer_busy")
+    await complete(first)
+    check(True, "empty")
 
-    def on_busy(err: ErrorType) -> None:
-        busy["v"] = err == make_error_buffer_busy()
+    check(await complete(client_calls.builtins.get_u16()) == 42, "get_u16")
 
-    second.on_error(on_busy)
-    check(busy["v"], "buffer_busy")
-    done = [False]
+    await complete(client_calls.builtins.set_u16(77))
+    check(server_in.builtins.last_u16 == 77, "set_u16")
 
-    def on_empty() -> None:
-        done[0] = True
+    await complete(client_calls.builtins.set_u16_reply(55))
+    check(server_in.builtins.last_u16 == 55, "set_u16_reply")
 
-    first.on_result(on_empty)
-    first.on_error(lambda err: print(f"empty error {err}", file=sys.stderr))
-    check(drive(done), "empty drive")
-    check(done[0], "empty")
+    check(await complete(client_calls.builtins.echo_u16(9)) == 9, "echo_u16")
 
-    got: dict[str, int | None] = {"v": None}
-    done = [False]
+    check(same_text(await complete(client_calls.builtins.get_string()), "hello"), "get_string")
+    check(same_text(await complete(client_calls.builtins.echo_string(StringType("wire"))), "wire"), "echo_string")
 
-    def on_u16(value: int) -> None:
-        got["v"] = value
-        done[0] = value == 42
-
-    result = client_calls.builtins.get_u16()
-    result.on_result(on_u16)
-    check(drive(done), "get_u16 drive")
-    check(got["v"] == 42, "get_u16")
-
-    done = [False]
-    result = client_calls.builtins.set_u16(77)
-    result.on_result(lambda: done.__setitem__(0, True))
-    check(drive(done), "set_u16 drive")
-    check(done[0] and server_in.builtins.last_u16 == 77, "set_u16")
-
-    done = [False]
-    result = client_calls.builtins.set_u16_reply(55)
-    result.on_result(lambda: done.__setitem__(0, True))
-    check(drive(done), "set_u16_reply drive")
-    check(done[0] and server_in.builtins.last_u16 == 55, "set_u16_reply")
-
-    got_echo: dict[str, int | None] = {"v": None}
-    done = [False]
-
-    def on_echo(value: int) -> None:
-        got_echo["v"] = value
-        done[0] = value == 9
-
-    result = client_calls.builtins.echo_u16(9)
-    result.on_result(on_echo)
-    check(drive(done), "echo_u16 drive")
-    check(got_echo["v"] == 9, "echo_u16")
-
-    got_s: dict[str, StringType | None] = {"v": None}
-    done = [False]
-
-    def on_string(value: StringType) -> None:
-        got_s["v"] = value
-        done[0] = same_text(value, "hello")
-
-    result = client_calls.builtins.get_string()
-    result.on_result(on_string)
-    check(drive(done), "get_string drive")
-    check(same_text(got_s["v"], "hello"), "get_string")
-
-    got_echo_s: dict[str, StringType | None] = {"v": None}
-    done = [False]
-
-    def on_echo_string(value: StringType) -> None:
-        got_echo_s["v"] = value
-        done[0] = same_text(value, "wire")
-
-    result = client_calls.builtins.echo_string(StringType("wire"))
-    result.on_result(on_echo_string)
-    check(drive(done), "echo_string drive")
-    check(same_text(got_echo_s["v"], "wire"), "echo_string")
-
-    got_t: dict[str, ClientStruct | None] = {"v": None}
-    done = [False]
-
-    def on_struct(value: ClientStruct) -> None:
-        got_t["v"] = value
-        done[0] = value is not None and same_text(value.text, "tok") and value.number == 99
-
-    result = client_calls.user_defined.get_struct()
-    result.on_result(on_struct)
-    check(drive(done), "get_struct drive")
-    struct_value = got_t["v"]
+    struct_value = await complete(client_calls.user_defined.get_struct())
     check(struct_value is not None and same_text(struct_value.text, "tok") and struct_value.number == 99, "get_struct")
 
-    got_echo_struct: dict[str, ClientStruct | None] = {"v": None}
-    done = [False]
-
-    def on_echo_struct(value: ClientStruct) -> None:
-        got_echo_struct["v"] = value
-        done[0] = value is not None and same_text(value.text, "echo") and value.number == 4
-
-    result = client_calls.user_defined.echo_struct(ClientStruct(StringType("echo"), 4))
-    result.on_result(on_echo_struct)
-    check(drive(done), "echo_struct drive")
-    echoed = got_echo_struct["v"]
+    echoed = await complete(client_calls.user_defined.echo_struct(ClientStruct(StringType("echo"), 4)))
     check(echoed is not None and same_text(echoed.text, "echo") and echoed.number == 4, "echo_struct")
 
-    got_l: dict[str, Alternative | None] = {"v": None}
-    done = [False]
-
-    def on_alternative(value: Alternative) -> None:
-        got_l["v"] = value
-        done[0] = value is not None and value.index() == 0 and isinstance(value.value(0), ClientStruct)
-
-    result = client_calls.user_defined.get_alternative()
-    result.on_result(on_alternative)
-    check(drive(done), "get_alternative drive")
-    alternative = got_l["v"]
+    alternative = await complete(client_calls.user_defined.get_alternative())
     check(alternative is not None and alternative.index() == 0 and isinstance(alternative.value(0), ClientStruct), "get_alternative")
 
-    got_echo_alt: dict[str, Alternative | None] = {"v": None}
-    done = [False]
-
-    def on_echo_alternative(value: Alternative) -> None:
-        got_echo_alt["v"] = value
-        done[0] = value is not None and value.index() == 1 and same_text(value.value(1), "alt")
-
-    result = client_calls.user_defined.echo_alternative(AlternativeType(1, StringType("alt")))
-    result.on_result(on_echo_alternative)
-    check(drive(done), "echo_alternative drive")
-    echoed_alt = got_echo_alt["v"]
+    echoed_alt = await complete(client_calls.user_defined.echo_alternative(AlternativeType(1, StringType("alt"))))
     check(echoed_alt is not None and echoed_alt.index() == 1 and same_text(echoed_alt.value(1), "alt"), "echo_alternative")
 
-    got_list: dict[str, ListType[StringType] | None] = {"v": None}
-    done = [False]
+    got_list = await complete(client_calls.user_defined.get_list())
+    check(got_list is not None and len(got_list) == 2 and list_texts(got_list) == [b"a", b"b"], "get_list")
 
-    def on_list(value: ListType[StringType]) -> None:
-        got_list["v"] = value
-        done[0] = value is not None and len(value) == 2 and list_texts(value) == [b"a", b"b"]
+    echoed_list = await complete(client_calls.user_defined.echo_list(ListType([StringType("x"), StringType("y")])))
+    check(echoed_list is not None and len(echoed_list) == 2 and list_texts(echoed_list) == [b"x", b"y"], "echo_list")
 
-    result = client_calls.user_defined.get_list()
-    result.on_result(on_list)
-    check(drive(done), "get_list drive")
-    check(got_list["v"] is not None and len(got_list["v"]) == 2 and list_texts(got_list["v"]) == [b"a", b"b"], "get_list")
+    got_bytes = await complete(client_calls.builtins.get_bytes())
+    check(got_bytes is not None and bytes(got_bytes.data()) == b"\x01\x02\x03", "get_bytes")
 
-    got_echo_list: dict[str, ListType[StringType] | None] = {"v": None}
-    done = [False]
+    echoed_bytes = await complete(client_calls.builtins.echo_bytes(BytesType(b"\x09\x08")))
+    check(echoed_bytes is not None and bytes(echoed_bytes.data()) == b"\x09\x08", "echo_bytes")
 
-    def on_echo_list(value: ListType[StringType]) -> None:
-        got_echo_list["v"] = value
-        done[0] = value is not None and len(value) == 2 and list_texts(value) == [b"x", b"y"]
+    check(await complete(client_calls.user_defined.get_enum()) == EnumType.Alpha, "get_enum")
+    check(await complete(client_calls.user_defined.echo_enum(EnumType.Beta)) == EnumType.Beta, "echo_enum")
 
-    result = client_calls.user_defined.echo_list(ListType([StringType("x"), StringType("y")]))
-    result.on_result(on_echo_list)
-    check(drive(done), "echo_list drive")
-    check(got_echo_list["v"] is not None and len(got_echo_list["v"]) == 2 and list_texts(got_echo_list["v"]) == [b"x", b"y"], "echo_list")
-
-    got_bytes: dict[str, BytesType | None] = {"v": None}
-    done = [False]
-
-    def on_bytes(value: BytesType) -> None:
-        got_bytes["v"] = value
-        done[0] = bytes(value.data()) == b"\x01\x02\x03"
-
-    result = client_calls.builtins.get_bytes()
-    result.on_result(on_bytes)
-    check(drive(done), "get_bytes drive")
-    check(got_bytes["v"] is not None and bytes(got_bytes["v"].data()) == b"\x01\x02\x03", "get_bytes")
-
-    got_echo_bytes: dict[str, BytesType | None] = {"v": None}
-    done = [False]
-
-    def on_echo_bytes(value: BytesType) -> None:
-        got_echo_bytes["v"] = value
-        done[0] = bytes(value.data()) == b"\x09\x08"
-
-    result = client_calls.builtins.echo_bytes(BytesType(b"\x09\x08"))
-    result.on_result(on_echo_bytes)
-    check(drive(done), "echo_bytes drive")
-    check(got_echo_bytes["v"] is not None and bytes(got_echo_bytes["v"].data()) == b"\x09\x08", "echo_bytes")
-
-    got_enum: dict[str, EnumType | None] = {"v": None}
-    done = [False]
-
-    def on_enum(value: EnumType) -> None:
-        got_enum["v"] = value
-        done[0] = value == EnumType.Alpha
-
-    result = client_calls.user_defined.get_enum()
-    result.on_result(on_enum)
-    check(drive(done), "get_enum drive")
-    check(got_enum["v"] == EnumType.Alpha, "get_enum")
-
-    got_echo_enum: dict[str, EnumType | None] = {"v": None}
-    done = [False]
-
-    def on_echo_enum(value: EnumType) -> None:
-        got_echo_enum["v"] = value
-        done[0] = value == EnumType.Beta
-
-    result = client_calls.user_defined.echo_enum(EnumType.Beta)
-    result.on_result(on_echo_enum)
-    check(drive(done), "echo_enum drive")
-    check(got_echo_enum["v"] == EnumType.Beta, "echo_enum")
-
-    got_map: dict[str, MapType[StringType, int] | None] = {"v": None}
-    done = [False]
-
-    def on_map(value: MapType[StringType, int]) -> None:
-        got_map["v"] = value
-        if value is None or len(value) != 1:
-            done[0] = False
-            return
-        entry = value.begin()
-        done[0] = same_text(entry.key(), "k") and entry.value() == 7
-
-    result = client_calls.user_defined.get_map()
-    result.on_result(on_map)
-    check(drive(done), "get_map drive")
-    mapped = got_map["v"]
+    mapped = await complete(client_calls.user_defined.get_map())
     check(mapped is not None and len(mapped) == 1 and same_text(mapped.begin().key(), "k") and mapped.begin().value() == 7, "get_map")
 
     echo_map = MapType()
     echo_map.insert(StringType("m"), 4)
-    got_echo_map: dict[str, MapType[StringType, int] | None] = {"v": None}
-    done = [False]
-
-    def on_echo_map(value: MapType[StringType, int]) -> None:
-        got_echo_map["v"] = value
-        if value is None or len(value) != 1:
-            done[0] = False
-            return
-        entry = value.begin()
-        done[0] = same_text(entry.key(), "m") and entry.value() == 4
-
-    result = client_calls.user_defined.echo_map(echo_map)
-    result.on_result(on_echo_map)
-    check(drive(done), "echo_map drive")
-    echoed_map = got_echo_map["v"]
+    echoed_map = await complete(client_calls.user_defined.echo_map(echo_map))
     check(echoed_map is not None and len(echoed_map) == 1 and same_text(echoed_map.begin().key(), "m") and echoed_map.begin().value() == 4, "echo_map")
 
-    got_structs: dict[str, ListType[ClientStruct] | None] = {"v": None}
-    done = [False]
-
-    def on_structs(value: ListType[ClientStruct]) -> None:
-        got_structs["v"] = value
-        if value is None or len(value) != 1:
-            done[0] = False
-            return
-        item = value.begin().value()
-        done[0] = same_text(item.text, "t") and item.number == 3
-
-    result = client_calls.user_defined.get_list_struct()
-    result.on_result(on_structs)
-    check(drive(done), "get_list_struct drive")
-    structs = got_structs["v"]
+    structs = await complete(client_calls.user_defined.get_list_struct())
     check(structs is not None and len(structs) == 1 and same_text(structs.begin().value().text, "t") and structs.begin().value().number == 3, "get_list_struct")
 
-    got_rev: dict[str, int | None] = {"v": None}
-    done = [False]
-
-    def on_rev(value: int) -> None:
-        got_rev["v"] = value
-        done[0] = value == 7
-
-    result = server_calls.builtins.get_u16()
-    result.on_result(on_rev)
-    check(drive(done), "server get_u16 drive")
-    check(got_rev["v"] == 7, "server get_u16")
-
-    done = [False]
-    result = server_calls.builtins.empty()
-    result.on_result(lambda: done.__setitem__(0, True))
-    check(drive(done), "server empty drive")
-    check(done[0], "server empty")
+    check(await complete(server_calls.builtins.get_u16()) == 7, "server get_u16")
+    await complete(server_calls.builtins.empty())
+    check(True, "server empty")
 
     if fails:
         print(f"{fails} failures", file=sys.stderr)
@@ -416,4 +214,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(asyncio.run(main()))

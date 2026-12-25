@@ -1,5 +1,6 @@
 #pragma once
 
+#include <coroutine>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -467,6 +468,10 @@ class ${cls::result_sink_type} {
   void ${fn::on_result}(${typ::result_fn_type} fn);
   void ${fn::on_error}(${typ::error_fn_type} fn);
 
+  ${typ::bool_type} await_ready() const noexcept;
+  ${typ::bool_type} await_suspend(std::coroutine_handle<> handle);
+  T await_resume() const;
+
  private:
   friend class ${cls::result_source_type}<T>;
   template <typename U>
@@ -475,6 +480,7 @@ class ${cls::result_sink_type} {
   void ${fn::relink}();
   void ${fn::set_value}(T const& value);
   void ${fn::set_error}(${cls::error_type} err);
+  void ${fn::resume_awaiter}();
 
   struct ${cls::result_empty} {};
 
@@ -482,6 +488,7 @@ class ${cls::result_sink_type} {
   ${typ::result_fn_type} ${mem::result_fn};
   ${typ::error_fn_type} ${mem::error_fn};
   ${typ::alternative_type}<${cls::result_empty}, T, ${cls::error_type}> ${mem::state}{};
+  std::coroutine_handle<> ${mem::awaiter}{};
 };
 
 template <>
@@ -501,6 +508,10 @@ class ${cls::result_sink_type}<void> {
   void ${fn::on_result}(${typ::result_fn_type} fn);
   void ${fn::on_error}(${typ::error_fn_type} fn);
 
+  ${typ::bool_type} await_ready() const noexcept;
+  ${typ::bool_type} await_suspend(std::coroutine_handle<> handle);
+  void await_resume() const;
+
  private:
   friend class ${cls::result_source_type}<void>;
   template <typename U>
@@ -509,6 +520,7 @@ class ${cls::result_sink_type}<void> {
   void ${fn::relink}();
   void ${fn::set_value}();
   void ${fn::set_error}(${cls::error_type} err);
+  void ${fn::resume_awaiter}();
 
   struct ${cls::result_empty} {};
   struct ${cls::result_ok} {};
@@ -517,6 +529,7 @@ class ${cls::result_sink_type}<void> {
   ${typ::result_fn_type} ${mem::result_fn};
   ${typ::error_fn_type} ${mem::error_fn};
   ${typ::alternative_type}<${cls::result_empty}, ${cls::result_ok}, ${cls::error_type}> ${mem::state}{};
+  std::coroutine_handle<> ${mem::awaiter}{};
 };
 
 template <typename T>
